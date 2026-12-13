@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace vibrance.GUI.NVIDIA
 {
@@ -37,9 +39,11 @@ namespace vibrance.GUI.NVIDIA
         {
             if (_settingsList == null)
                 _settingsList = GenerateSettingsWrapper();
-            NvidiaVibranceValueWrapper returnWrapper = _settingsList.Find(x => x.Value == value) ?? Find(value + 1);
 
-            return returnWrapper;
+            // Levels missing from the table use the next listed level. Clamping keeps values from an
+            // edited settings file from searching past the last level forever.
+            int level = Math.Max(NvidiaDynamicVibranceProxy.NvapiDefaultLevel, Math.Min(NvidiaDynamicVibranceProxy.NvapiMaxLevel, value));
+            return _settingsList.First(x => x.Value >= level);
         }
     }
 }
