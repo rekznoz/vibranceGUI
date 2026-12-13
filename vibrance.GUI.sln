@@ -3,6 +3,8 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio 2012
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "vibrance.GUI", "vibrance.GUI\vibrance.GUI.csproj", "{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "vibrance.GUI.Tests", "vibrance.GUI.Tests\vibrance.GUI.Tests.csproj", "{67F4992D-280A-4570-AE3E-E451F7F6F018}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -11,14 +13,22 @@ Global
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
-		{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}.Debug|Any CPU.ActiveCfg = Debug|x86
+		{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}.Debug|Any CPU.Build.0 = Debug|x86
 		{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}.Debug|x86.ActiveCfg = Debug|x86
 		{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}.Debug|x86.Build.0 = Debug|x86
 		{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}.Release|Any CPU.ActiveCfg = Release|x86
 		{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}.Release|Any CPU.Build.0 = Release|x86
 		{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}.Release|x86.ActiveCfg = Release|x86
 		{747CE5B6-4FE5-4452-80CB-D9C1A922DF46}.Release|x86.Build.0 = Release|x86
+		{67F4992D-280A-4570-AE3E-E451F7F6F018}.Debug|Any CPU.ActiveCfg = Debug|x86
+		{67F4992D-280A-4570-AE3E-E451F7F6F018}.Debug|Any CPU.Build.0 = Debug|x86
+		{67F4992D-280A-4570-AE3E-E451F7F6F018}.Debug|x86.ActiveCfg = Debug|x86
+		{67F4992D-280A-4570-AE3E-E451F7F6F018}.Debug|x86.Build.0 = Debug|x86
+		{67F4992D-280A-4570-AE3E-E451F7F6F018}.Release|Any CPU.ActiveCfg = Release|x86
+		{67F4992D-280A-4570-AE3E-E451F7F6F018}.Release|Any CPU.Build.0 = Release|x86
+		{67F4992D-280A-4570-AE3E-E451F7F6F018}.Release|x86.ActiveCfg = Release|x86
+		{67F4992D-280A-4570-AE3E-E451F7F6F018}.Release|x86.Build.0 = Release|x86
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
