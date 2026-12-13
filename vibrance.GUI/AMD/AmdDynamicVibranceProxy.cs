@@ -133,7 +133,7 @@ namespace vibrance.GUI.AMD
             if (!_vibranceInfo.shouldRun || e.Handle != WinEventHook.GetForegroundWindow())
                 return;
 
-            var profile = ApplicationSetting.FindForProcess(_applicationSettings, e.ProcessName, e.ProcessPath);
+            var profile = ApplicationSetting.FindForProcess(_applicationSettings, e.ProcessName, () => e.ProcessPath);
             if (profile == null)
             {
                 ResolutionHelper.RestoreProfileResolutions();
