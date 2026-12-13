@@ -1,7 +1,9 @@
-﻿using System.Runtime.InteropServices;
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
@@ -15,9 +17,13 @@ namespace vibrance.GUI
 {
     static class Program
     {
-        private const string ErrorGraphicsAdapterUnknown = "No supported AMD or NVIDIA graphics adapter with an available driver was detected. Press Yes to open the support profile in your browser.";
+        private const string ErrorGraphicsAdapterUnknown = "No supported AMD or NVIDIA graphics adapter with an available driver was detected. Press Yes to open the support page in your browser.";
         private const string ErrorGraphicsAdapterAmbiguous = "Windows reports both an AMD and an NVIDIA graphics adapter with available drivers. This version of vibranceGUI can use only one graphics provider at a time.";
+        private const string ErrorUnexpected = "An unexpected error occurred. The details were saved to vibranceGUI.log.";
         private const string MessageBoxCaption = "vibranceGUI Error";
+
+        private static VibranceGUI _mainForm;
+        private static bool _unexpectedErrorShown;
 
         [STAThread]
         static void Main(string[] args)
@@ -29,6 +35,10 @@ namespace vibrance.GUI
                 return;
             }
 #endif
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += OnThreadException;
+            AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+
             UiLanguage.Load();
             bool result = false;
             Mutex mutex = new Mutex(true, "vibranceGUI~Mutex", out result);
@@ -41,32 +51,42 @@ namespace vibrance.GUI
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            NativeMethods.SetDllDirectory(CommonUtils.GetVibrance_GUI_AppDataPath());
 
             GraphicsAdapter adapter = GraphicsAdapterHelper.GetAdapter();
-            Form vibranceGui = null;
+            VibranceGUI vibranceGui = null;
 
             if (adapter == GraphicsAdapter.Amd)
             {
                 Func<List<ApplicationSetting>, Dictionary<string, List<ResolutionModeWrapper>>, IVibranceProxy> getProxy = (x, y) => new AmdDynamicVibranceProxy(Environment.Is64BitOperatingSystem
                     ? new AmdAdapter64()
                     : (IAmdAdapter)new AmdAdapter32(), x, y);
+                SettingsController.GetLevelRange(GraphicsAdapter.Amd, out int defaultLevel, out int minLevel, out int maxLevel);
                 vibranceGui = new VibranceGUI(getProxy, 
-                    100, 
-                    0,
-                    300,
-                    100,
+                    defaultLevel, 
+                    minLevel,
+                    maxLevel,
+                    defaultLevel,
                     x => x);
             }
             else if (adapter == GraphicsAdapter.Nvidia)
             {
                 const string nvidiaAdapterName = "vibranceDLL.dll";
                 string resourceName = $"{typeof(Program).Namespace}.NVIDIA.{nvidiaAdapterName}";
-                CommonUtils.LoadUnmanagedLibraryFromResource(
-                    Assembly.GetExecutingAssembly(),
-                    resourceName,
-                    nvidiaAdapterName);
-                Marshal.PrelinkAll(typeof(NvidiaDynamicVibranceProxy));
+                try
+                {
+                    CommonUtils.LoadUnmanagedLibraryFromResource(
+                        Assembly.GetExecutingAssembly(),
+                        resourceName,
+                        nvidiaAdapterName);
+                    Marshal.PrelinkAll(typeof(NvidiaDynamicVibranceProxy));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is Win32Exception ||
+                    ex is DllNotFoundException || ex is EntryPointNotFoundException || ex is BadImageFormatException)
+                {
+                    VibranceGUI.Log(ex);
+                    VibranceGUI.ShowDriverInitError();
+                    return;
+                }
 
                 vibranceGui = new VibranceGUI(
                     (x, y) => new NvidiaDynamicVibranceProxy(x, y),
@@ -81,7 +101,7 @@ namespace vibrance.GUI
                 if (MessageBox.Show(UiLanguage.Translate(ErrorGraphicsAdapterUnknown),
                     UiLanguage.Translate(MessageBoxCaption), MessageBoxButtons.YesNo, MessageBoxIcon.Error) == DialogResult.Yes)
                 {
-                    System.Diagnostics.Process.Start("https://twitter.com/juvlarN");
+                    VibranceGUI.OpenLink(VibranceGUI.SupportLink);
                 }
                 return;
             }
@@ -94,12 +114,34 @@ namespace vibrance.GUI
             if (args.Contains("-minimized"))
             {
                 vibranceGui.WindowState = FormWindowState.Minimized;
-                ((VibranceGUI)vibranceGui).SetAllowVisible(false);
+                vibranceGui.SetAllowVisible(false);
             }
             vibranceGui.Text += String.Format(" ({0}, {1})", adapter.ToString().ToUpper(), Application.ProductVersion);
+            _mainForm = vibranceGui;
             Application.Run(vibranceGui);
 
             GC.KeepAlive(mutex);
+        }
+
+        private static void OnThreadException(object sender, ThreadExceptionEventArgs e)
+        {
+            VibranceGUI.Log(e.Exception);
+            if (_unexpectedErrorShown)
+                return;
+
+            // Show the message once per session so a repeating error does not flood the screen.
+            _unexpectedErrorShown = true;
+            MessageBox.Show(UiLanguage.Translate(ErrorUnexpected), UiLanguage.Translate(MessageBoxCaption),
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+        {
+            if (e.ExceptionObject is Exception ex)
+                VibranceGUI.Log(ex);
+
+            // The process is about to end: put the desktop resolution and vibrance back first.
+            _mainForm?.RestoreDisplayDefaults();
         }
 
 #if SINGLE_EXE
