@@ -16,8 +16,6 @@ namespace vibrance.GUI.common
             { "●  Inactive", new[] { "●  Inactivo", "●  Inativo" } },
             { "●  Unavailable", new[] { "●  No disponible", "●  Indisponível" } },
             { "Open", new[] { "Abrir", "Abrir" } },
-            { "New version", new[] { "Nueva versión", "Nova versão" } },
-            { "vibranceGUI {0} is available. Click here to open the download page.", new[] { "Ya está disponible vibranceGUI {0}. Haz clic aquí para abrir la página de descarga.", "O vibranceGUI {0} já está disponível. Clique aqui para abrir a página de transferência." } },
             { "Shortcut", new[] { "Atajo", "Atalho" } },
             { "None", new[] { "Ninguno", "Nenhum" } },
             { "Press Ctrl or Alt with a key to turn vibranceGUI on or off from any program. Backspace removes it.", new[] { "Pulsa Ctrl o Alt con una tecla para activar o desactivar vibranceGUI desde cualquier programa. Retroceso lo quita.", "Prima Ctrl ou Alt com uma tecla para ativar ou desativar o vibranceGUI a partir de qualquer programa. Retrocesso remove-o." } },
