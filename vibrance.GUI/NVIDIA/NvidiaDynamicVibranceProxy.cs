@@ -179,9 +179,10 @@ namespace vibrance.GUI.NVIDIA
             if (!_vibranceEnabled)
                 return;
 
+            // The game level only goes to the monitor that shows the game.
             int displayHandle = GetDisplayHandle(screen);
             if (_gameDisplayHandle != displayHandle)
-                SetDisplayVibrance(_gameDisplayHandle, _vibranceInfo.userVibranceSettingDefault);
+                SetDisplayVibrance(_gameDisplayHandle, DesktopLevelFor(_gameDisplayHandle, _vibranceInfo.userVibranceSettingDefault));
             _gameDisplayHandle = displayHandle;
             SetDisplayVibrance(displayHandle, profile.IngameLevel);
         }
@@ -215,15 +216,30 @@ namespace vibrance.GUI.NVIDIA
             int level = _vibranceEnabled ? _vibranceInfo.userVibranceSettingDefault : NvapiDefaultLevel;
             if (_vibranceInfo.affectPrimaryMonitorOnly)
             {
-                int primary = GetDisplayHandle(Screen.PrimaryScreen);
-                SetDisplayVibrance(primary == -1 ? _vibranceInfo.defaultHandle : primary, level);
+                SetDisplayVibrance(GetPrimaryDisplayHandle(), level);
             }
             else
             {
                 _vibranceInfo.displayHandles.ForEach(handle => SetDisplayVibrance(handle, level));
             }
-            SetDisplayVibrance(_gameDisplayHandle, level);
+            SetDisplayVibrance(_gameDisplayHandle, DesktopLevelFor(_gameDisplayHandle, level));
             _gameDisplayHandle = -1;
+        }
+
+        private static int GetPrimaryDisplayHandle()
+        {
+            int primary = GetDisplayHandle(Screen.PrimaryScreen);
+            return primary == -1 ? _vibranceInfo.defaultHandle : primary;
+        }
+
+        /// <summary>
+        /// With "primary monitor only", the other monitors go back to neutral instead of the desktop level.
+        /// </summary>
+        private static int DesktopLevelFor(int handle, int desktopLevel)
+        {
+            return _vibranceInfo.affectPrimaryMonitorOnly && handle != GetPrimaryDisplayHandle()
+                ? NvapiDefaultLevel
+                : desktopLevel;
         }
 
         public void SetApplicationSettings(List<ApplicationSetting> refApplicationSettings)
