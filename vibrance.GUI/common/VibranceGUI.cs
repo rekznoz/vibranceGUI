@@ -246,6 +246,10 @@ namespace vibrance.GUI.common
         private void ShowToggleHotkey()
         {
             hotkeyBox.Text = _toggleHotkey == Keys.None ? UiLanguage.Translate(NoHotkey) : ToggleHotkey.Format(_toggleHotkey);
+            // An empty shortcut reads as a hint, a set one in the accent color like the vibrance values.
+            hotkeyBox.StateCommon.Content.Color1 = _toggleHotkey == Keys.None ? MutedColor : AccentColor;
+            if (hotkeyBox.ContainsFocus)
+                hotkeyBox.SelectAll();
         }
 
         internal static void ApplyDarkCaption(IntPtr handle)
