@@ -1,12 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
-using System.Text;
 using System.Windows.Forms;
 using vibrance.GUI.AMD.vendor;
 using vibrance.GUI.common;
-using vibrance.GUI.NVIDIA;
 
 namespace vibrance.GUI.AMD
 {
@@ -28,13 +24,13 @@ namespace vibrance.GUI.AMD
             _applicationSettings = applicationSettings;
             _supportedResolutionModes = supportedResolutionModes;
 
+            _vibranceInfo = new VibranceInfo();
             try
             {
-                _vibranceInfo = new VibranceInfo();
                 if (amdAdapter.IsAvailable())
                 {
-                    _vibranceInfo.isInitialized = true;
                     amdAdapter.Init();
+                    _vibranceInfo.isInitialized = true;
                 }
 
                 if (_vibranceInfo.isInitialized)
@@ -42,19 +38,15 @@ namespace vibrance.GUI.AMD
                     _hook = WinEventHook.GetInstance();
                     _hook.WinEventHookHandler += OnWinEventHook;
                 }
-
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.ToString());
-                DialogResult result = MessageBox.Show(UiLanguage.Translate(NvidiaDynamicVibranceProxy.NvapiErrorInitFailed),
-                    UiLanguage.Translate("vibranceGUI Error"),
-                    MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
-                if (result == DialogResult.OK)
-                {
-                    Process.Start(NvidiaDynamicVibranceProxy.GuideLink);
-                }
+                VibranceGUI.Log(ex);
+                _vibranceInfo.isInitialized = false;
             }
+
+            if (!_vibranceInfo.isInitialized)
+                VibranceGUI.ShowDriverInitError();
         }
 
         public void SetApplicationSettings(List<ApplicationSetting> refApplicationSettings)
@@ -72,7 +64,22 @@ namespace vibrance.GUI.AMD
             _vibranceEnabled = enabled;
             ApplyDesktopVibrance();
             if (enabled)
-                _hook.RefreshForegroundWindow();
+                _hook?.RefreshForegroundWindow();
+        }
+
+        public void RefreshDisplays()
+        {
+            if (!_vibranceInfo.isInitialized)
+                return;
+
+            // Read the adapter and display list again so new or reconnected monitors are included.
+            _amdAdapter.Dispose();
+            _amdAdapter.Init();
+            if (_vibranceInfo.shouldRun)
+            {
+                ApplyDesktopVibrance();
+                _hook?.RefreshForegroundWindow();
+            }
         }
 
         public void SetNeverSwitchResolution(bool neverChangeResolution)
@@ -94,7 +101,8 @@ namespace vibrance.GUI.AMD
 
         public bool UnloadLibraryEx()
         {
-            _hook.RemoveWinEventHook();
+            _hook?.RemoveWinEventHook();
+            _amdAdapter.Dispose();
             return true;
         }
 
@@ -126,7 +134,7 @@ namespace vibrance.GUI.AMD
             if (!_vibranceInfo.shouldRun || e.Handle != WinEventHook.GetForegroundWindow())
                 return;
 
-            var profile = _applicationSettings.FirstOrDefault(x => string.Equals(x.Name, e.ProcessName, StringComparison.OrdinalIgnoreCase));
+            var profile = ApplicationSetting.FindForProcess(_applicationSettings, e.ProcessName, e.ProcessPath);
             if (profile == null)
             {
                 ResolutionHelper.RestoreProfileResolutions();
