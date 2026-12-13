@@ -35,19 +35,27 @@ namespace vibrance.GUI.common
         /// Finds the profile for a running process: an exact executable path first, so two games with the
         /// same file name keep separate profiles, then the process name as before.
         /// </summary>
-        internal static ApplicationSetting FindForProcess(IList<ApplicationSetting> profiles, string processName, string processPath)
+        /// <summary>
+        /// Finds the profile by executable name. Only when several profiles share that name is the
+        /// full path read, because reading it opens the process.
+        /// </summary>
+        internal static ApplicationSetting FindForProcess(IList<ApplicationSetting> profiles, string processName, Func<string> getProcessPath)
         {
-            if (profiles == null || profiles.Count == 0)
+            if (profiles == null || profiles.Count == 0 || string.IsNullOrEmpty(processName))
                 return null;
 
+            var byName = profiles.Where(profile => string.Equals(profile.Name, processName, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (byName.Count <= 1)
+                return byName.FirstOrDefault();
+
+            string processPath = getProcessPath?.Invoke();
             if (!string.IsNullOrEmpty(processPath))
             {
-                ApplicationSetting byPath = profiles.FirstOrDefault(profile => SamePath(profile.FileName, processPath));
+                ApplicationSetting byPath = byName.FirstOrDefault(profile => SamePath(profile.FileName, processPath));
                 if (byPath != null)
                     return byPath;
             }
-
-            return profiles.FirstOrDefault(profile => string.Equals(profile.Name, processName, StringComparison.OrdinalIgnoreCase));
+            return byName[0];
         }
 
         public override bool Equals(object obj)
