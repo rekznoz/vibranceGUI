@@ -37,7 +37,6 @@ namespace vibrance.GUI.common
         private KryptonButton buttonAddProgram;
         private KryptonButton buttonRemoveProgram;
         private KryptonButton profilesMenuButton;
-        private KryptonButton updatesButton;
         private KryptonTextBox hotkeyBox;
         private ListView listApplications;
         private Panel profileEditor;
@@ -132,8 +131,6 @@ namespace vibrance.GUI.common
             notifyIcon.BalloonTipTitle = "vibranceGUI";
             notifyIcon.BalloonTipIcon = ToolTipIcon.Info;
             notifyIcon.MouseClick += notifyIcon_MouseClick;
-            notifyIcon.BalloonTipClicked += notifyIcon_BalloonTipClicked;
-            notifyIcon.BalloonTipClosed += (sender, e) => _updateBalloonShown = false;
             notifyIcon.Visible = true;
 
             settingsSaveTimer = new Timer(components);
@@ -166,9 +163,7 @@ namespace vibrance.GUI.common
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
-            var updates = CreateDashboardButton();
-            updatesButton = updates;
-            BindTranslation("Updates", text => ShowUpdatesButtonText());
+            var updates = CreateButton("Updates");
             updates.Margin = new Padding(0, 0, 8, 0);
             updates.Click += (sender, e) => OpenLink(UpdateChecker.ReleasesPage);
             var contact = CreateButton("Contact");
