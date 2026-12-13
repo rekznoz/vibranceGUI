@@ -32,10 +32,6 @@ namespace vibrance.GUI.common
         }
 
         /// <summary>
-        /// Finds the profile for a running process: an exact executable path first, so two games with the
-        /// same file name keep separate profiles, then the process name as before.
-        /// </summary>
-        /// <summary>
         /// Finds the profile by executable name. Only when several profiles share that name is the
         /// full path read, because reading it opens the process.
         /// </summary>
