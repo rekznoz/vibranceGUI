@@ -34,6 +34,9 @@ namespace vibrance.GUI.common
         const string SzKeyNameNeverSwitchResolution = "neverSwitchResolution";
         const string SzKeyNameLanguage = "language";
         internal const string SzKeyNameTrayHintShown = "trayHintShown";
+        const string SzKeyNameToggleHotkey = "toggleHotkey";
+        internal const string SzKeyNameCheckForUpdates = "checkForUpdates";
+        internal const string SzKeyNameLastUpdateCheck = "lastUpdateCheck";
 
         private static readonly string SettingsDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vibranceGUI");
         private readonly string _fileName = Path.Combine(SettingsDirectory, "vibranceGUI.ini");
@@ -130,9 +133,28 @@ namespace vibrance.GUI.common
             return SetVibranceSetting(SzKeyNameLanguage, language);
         }
 
+        /// <summary>The saved on/off shortcut, or Keys.None when there is none or it is not valid.</summary>
+        internal System.Windows.Forms.Keys ReadToggleHotkey()
+        {
+            var keys = int.TryParse(ReadValue(SzKeyNameToggleHotkey, "0"), out int value)
+                ? (System.Windows.Forms.Keys)value
+                : System.Windows.Forms.Keys.None;
+            return ToggleHotkey.IsValid(keys) ? keys : System.Windows.Forms.Keys.None;
+        }
+
+        internal bool SaveToggleHotkey(System.Windows.Forms.Keys keys)
+        {
+            return SetVibranceSetting(SzKeyNameToggleHotkey, ((int)keys).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         internal bool ReadFlag(string szKeyName)
         {
             return bool.TryParse(ReadValue(szKeyName, "false"), out bool value) && value;
+        }
+
+        internal string ReadSetting(string szKeyName, string defaultValue)
+        {
+            return ReadValue(szKeyName, defaultValue);
         }
 
         private string ReadValue(string szKeyName, string defaultValue)
@@ -182,6 +204,37 @@ namespace vibrance.GUI.common
             }
 
             applicationSettings = NormalizeProfiles(applicationSettings, minLevel, maxLevel);
+        }
+
+        /// <summary>Writes the game profiles to a file chosen by the user, in the same format as applicationData.xml.</summary>
+        internal static void ExportProfiles(string path, List<ApplicationSetting> profiles)
+        {
+            XmlSerializer serializer = new XmlSerializer(typeof(List<ApplicationSetting>));
+            using (var writer = XmlWriter.Create(path, new XmlWriterSettings { Indent = true }))
+                serializer.Serialize(writer, profiles);
+        }
+
+        /// <summary>
+        /// Reads game profiles exported by vibranceGUI, or an applicationData.xml copy.
+        /// Returns null when the file cannot be read or is not a profiles file.
+        /// </summary>
+        internal static List<ApplicationSetting> ImportProfiles(string path, GraphicsAdapter graphicsAdapter)
+        {
+            GetLevelRange(graphicsAdapter, out _, out int minLevel, out int maxLevel);
+            try
+            {
+                XmlSerializer serializer = new XmlSerializer(typeof(List<ApplicationSetting>));
+                using (var reader = XmlReader.Create(path))
+                {
+                    var profiles = (List<ApplicationSetting>)serializer.Deserialize(reader);
+                    return profiles == null ? null : NormalizeProfiles(profiles, minLevel, maxLevel);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is XmlException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Trace.TraceError("Could not import vibranceGUI game profiles from {0}: {1}", path, ex);
+                return null;
+            }
         }
 
         /// <summary>Drops empty entries and duplicates, fills missing names and keeps levels in range.</summary>
