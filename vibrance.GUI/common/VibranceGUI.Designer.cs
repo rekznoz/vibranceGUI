@@ -24,7 +24,7 @@ namespace vibrance.GUI.common
         private KryptonCustomPaletteBase comboPalette;
         private Bitmap[] switchImages;
         private NotifyIcon notifyIcon;
-        private BackgroundWorker backgroundWorker;
+        private ToolStripMenuItem trayToggleItem;
         private Timer settingsSaveTimer;
         private KryptonCheckBox checkBoxAutostart;
         private KryptonCheckBox checkBoxPrimaryMonitorOnly;
@@ -38,6 +38,7 @@ namespace vibrance.GUI.common
         private KryptonButton buttonRemoveProgram;
         private ListView listApplications;
         private Panel profileEditor;
+        private KryptonButton saveProfileButton;
         private Label profileEditorPlaceholder;
         private Label profileEditorTitle;
         private TextBox profileVibranceValue;
@@ -68,10 +69,16 @@ namespace vibrance.GUI.common
             var theme = new KryptonManager(components) { GlobalPaletteMode = PaletteMode.Microsoft365BlackDarkMode };
             var resources = new ComponentResourceManager(typeof(VibranceGUI));
             var trayMenu = new ContextMenuStrip(components);
+            var openItem = new ToolStripMenuItem();
+            openItem.Font = new Font(openItem.Font, FontStyle.Bold);
+            BindTranslation("Open", text => openItem.Text = text);
+            openItem.Click += openToolStripMenuItem_Click;
+            trayToggleItem = new ToolStripMenuItem { Enabled = false };
+            trayToggleItem.Click += trayToggleItem_Click;
             var exitItem = new ToolStripMenuItem();
             BindTranslation("Exit", text => exitItem.Text = text);
             exitItem.Click += exitToolStripMenuItem_Click;
-            trayMenu.Items.Add(exitItem);
+            trayMenu.Items.AddRange(new ToolStripItem[] { openItem, trayToggleItem, new ToolStripSeparator(), exitItem });
 
             notifyIcon = new NotifyIcon(components);
             notifyIcon.Icon = (Icon)resources.GetObject("notifyIcon.Icon");
@@ -81,10 +88,6 @@ namespace vibrance.GUI.common
             notifyIcon.BalloonTipIcon = ToolTipIcon.Info;
             notifyIcon.MouseClick += notifyIcon_MouseClick;
             notifyIcon.Visible = true;
-
-            backgroundWorker = new BackgroundWorker();
-            components.Add(backgroundWorker);
-            backgroundWorker.DoWork += backgroundWorker_DoWork;
 
             settingsSaveTimer = new Timer(components);
             settingsSaveTimer.Interval = 5000;
@@ -125,6 +128,7 @@ namespace vibrance.GUI.common
             header.Controls.Add(contact, 1, 0);
             statusButton = CreateDashboardButton();
             statusButton.Text = UiLanguage.Translate(_statusText);
+            trayToggleItem.Text = statusButton.Text;
             statusButton.Enabled = false;
             statusButton.Click += statusButton_Click;
             header.Controls.Add(statusButton, 3, 0);
@@ -188,6 +192,7 @@ namespace vibrance.GUI.common
                 FullRowSelect = true,
                 OwnerDraw = true,
                 HideSelection = false,
+                ShowItemToolTips = true,
                 UseCompatibleStateImageBehavior = false
             };
             BindTranslation("Game profiles", text => listApplications.AccessibleName = text);
@@ -254,12 +259,12 @@ namespace vibrance.GUI.common
             editorActions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94));
             editorActions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 102));
             var cancelProfile = CreateButton("Cancel");
-            var saveProfile = CreateButton("Save", primary: true);
-            saveProfile.Margin = new Padding(8, 0, 0, 0);
+            saveProfileButton = CreateButton("Save", primary: true);
+            saveProfileButton.Margin = new Padding(8, 0, 0, 0);
             cancelProfile.Click += cancelProfile_Click;
-            saveProfile.Click += saveProfile_Click;
+            saveProfileButton.Click += saveProfile_Click;
             editorActions.Controls.Add(cancelProfile, 1, 0);
-            editorActions.Controls.Add(saveProfile, 2, 0);
+            editorActions.Controls.Add(saveProfileButton, 2, 0);
             editor.Controls.Add(editorActions, 0, 8);
             editor.SetColumnSpan(editorActions, 2);
 
@@ -307,7 +312,6 @@ namespace vibrance.GUI.common
             Controls.Add(dashboard);
             UpdateProfileActions();
             FormClosing += Form1_FormClosing;
-            Load += Form1_Load;
             Resize += Form1_Resize;
             ResumeLayout(true);
         }
