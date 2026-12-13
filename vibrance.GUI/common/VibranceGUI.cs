@@ -26,8 +26,6 @@ namespace vibrance.GUI.common
         private const string SaveError = "Your settings could not be saved. Check that the settings folder is writable.";
         private const string ProfilesUnreadableError = "Your game profiles could not be read.";
         private const string ProfilesBackupError = "Your game profiles could not be read. A copy of the file was saved as {0}.";
-        private const string NewVersionButton = "New version";
-        private const string NewVersionBalloon = "vibranceGUI {0} is available. Click here to open the download page.";
         private const string HotkeyInUse = "That shortcut is already used by another program.";
         private const string NoHotkey = "None";
         private const string ProfilesFileFilter = "vibranceGUI profiles";
@@ -57,8 +55,6 @@ namespace vibrance.GUI.common
         private Timer _displayRefreshTimer;
         private List<ApplicationSetting> _applicationSettings;
         private Keys _toggleHotkey = Keys.None;
-        private Version _newerVersion;
-        private bool _updateBalloonShown;
         private readonly Dictionary<string, List<ResolutionModeWrapper>> _supportedResolutionModes =
             new Dictionary<string, List<ResolutionModeWrapper>>(StringComparer.OrdinalIgnoreCase);
         private List<ResolutionModeWrapper> _supportedResolutionList;
@@ -196,53 +192,6 @@ namespace vibrance.GUI.common
                 ShowSaveError();
         }
 
-        /// <summary>
-        /// Looks for a newer release at most once a day. Set checkForUpdates=false in vibranceGUI.ini to turn it off.
-        /// </summary>
-        private async void CheckForUpdatesOncePerDay()
-        {
-            var settingsController = new SettingsController();
-            if (!bool.TryParse(settingsController.ReadSetting(SettingsController.SzKeyNameCheckForUpdates, "true"), out bool enabled) || !enabled)
-                return;
-            if (settingsController.ReadSetting(SettingsController.SzKeyNameLastUpdateCheck, "") == UpdateChecker.Today)
-                return;
-
-            Version newer;
-            try
-            {
-                newer = await UpdateChecker.FindNewerVersionAsync();
-            }
-            catch (Exception ex)
-            {
-                // An update check must never take the app down.
-                Log(ex);
-                return;
-            }
-            settingsController.SetVibranceSetting(SettingsController.SzKeyNameLastUpdateCheck, UpdateChecker.Today);
-            if (newer == null || IsDisposed)
-                return;
-
-            _newerVersion = newer;
-            ShowUpdatesButtonText();
-            updatesButton.StateCommon.Content.ShortText.Color1 = AccentColor;
-            updatesButton.StateCommon.Content.ShortText.Color2 = AccentColor;
-            _updateBalloonShown = true;
-            notifyIcon.BalloonTipText = string.Format(UiLanguage.Translate(NewVersionBalloon), newer);
-            notifyIcon.ShowBalloonTip(5000);
-        }
-
-        private void ShowUpdatesButtonText()
-        {
-            updatesButton.Text = UiLanguage.Translate(_newerVersion == null ? "Updates" : NewVersionButton);
-        }
-
-        private void notifyIcon_BalloonTipClicked(object sender, EventArgs e)
-        {
-            if (_updateBalloonShown)
-                OpenLink(UpdateChecker.ReleasesPage);
-            _updateBalloonShown = false;
-        }
-
         private void ShowToggleHotkey()
         {
             hotkeyBox.Text = _toggleHotkey == Keys.None ? UiLanguage.Translate(NoHotkey) : ToggleHotkey.Format(_toggleHotkey);
@@ -284,7 +233,6 @@ namespace vibrance.GUI.common
             if (settingsController.ReadFlag(SettingsController.SzKeyNameTrayHintShown))
                 return;
 
-            _updateBalloonShown = false;
             notifyIcon.BalloonTipText = UiLanguage.Translate(TrayHint);
             notifyIcon.ShowBalloonTip(3000);
             settingsController.SetVibranceSetting(SettingsController.SzKeyNameTrayHintShown, bool.TrueString);
@@ -324,7 +272,6 @@ namespace vibrance.GUI.common
                         Log(new Exception("Could not register the on/off shortcut " + ToggleHotkey.Format(savedHotkey)));
                 }
                 ShowToggleHotkey();
-                CheckForUpdatesOncePerDay();
             }
             catch (Exception ex)
             {
@@ -563,7 +510,6 @@ namespace vibrance.GUI.common
                     : "Unregistering from Autostart failed!");
             }
 
-            _updateBalloonShown = false;
             notifyIcon.ShowBalloonTip(250);
         }
 
