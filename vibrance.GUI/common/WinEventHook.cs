@@ -61,8 +61,8 @@ namespace vibrance.GUI.common
                 return false;
 
             ProcessPathHelper.GetWindowThreadProcessId(GetForegroundWindow(), out uint processId);
-            return ProcessPathHelper.TryGetProcessInfo(processId, out string name, out string path) &&
-                ApplicationSetting.FindForProcess(profiles, name, path) != null;
+            string name = ProcessPathHelper.TryGetProcessName(processId);
+            return ApplicationSetting.FindForProcess(profiles, name, () => ProcessPathHelper.TryGetImagePath(processId)) != null;
         }
 
         static void WinEventProc(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
@@ -87,15 +87,15 @@ namespace vibrance.GUI.common
         private void DispatchWindow(IntPtr hwnd)
         {
             ProcessPathHelper.GetWindowThreadProcessId(hwnd, out uint processId);
-            if (!ProcessPathHelper.TryGetProcessInfo(processId, out string processName, out string processPath))
+            string processName = ProcessPathHelper.TryGetProcessName(processId);
+            if (processName == null)
                 return;
 
             DispatchWinEventHookEvent(new WinEventHookEventArgs
             {
                 Handle = hwnd,
                 ProcessId = processId,
-                ProcessName = processName,
-                ProcessPath = processPath
+                ProcessName = processName
             });
         }
 
