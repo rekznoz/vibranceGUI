@@ -38,7 +38,7 @@ namespace vibrance.GUI.common
         private KryptonButton buttonRemoveProgram;
         private KryptonButton profilesMenuButton;
         private KryptonButton updatesButton;
-        private TextBox hotkeyBox;
+        private KryptonTextBox hotkeyBox;
         private ListView listApplications;
         private Panel profileEditor;
         private KryptonButton saveProfileButton;
@@ -123,6 +123,7 @@ namespace vibrance.GUI.common
             BindTranslation("Exit", text => exitItem.Text = text);
             exitItem.Click += exitToolStripMenuItem_Click;
             trayMenu.Items.AddRange(new ToolStripItem[] { openItem, trayToggleItem, new ToolStripSeparator(), exitItem });
+            StyleMenu(trayMenu);
 
             notifyIcon = new NotifyIcon(components);
             notifyIcon.Icon = (Icon)resources.GetObject("notifyIcon.Icon");
@@ -219,6 +220,7 @@ namespace vibrance.GUI.common
             BindTranslation("Import profiles…", text => importProfilesItem.Text = text);
             importProfilesItem.Click += importProfiles_Click;
             profilesMenu.Items.AddRange(new ToolStripItem[] { exportProfilesItem, importProfilesItem });
+            StyleMenu(profilesMenu);
             profilesMenuButton = CreateDashboardButton();
             profilesMenuButton.Text = "⋯";
             profilesMenuButton.Margin = new Padding(0, 0, 0, 2);
@@ -372,18 +374,7 @@ namespace vibrance.GUI.common
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
             footer.Controls.Add(CreateLabel("Desktop settings autosave", MutedColor), 0, 0);
             footer.Controls.Add(CreateLabel("Shortcut", MutedColor), 1, 0);
-            hotkeyBox = new TextBox
-            {
-                Anchor = AnchorStyles.Left | AnchorStyles.Right,
-                Margin = new Padding(0, 0, 12, 0),
-                ReadOnly = true,
-                ShortcutsEnabled = false,
-                BackColor = InsetColor,
-                ForeColor = TextColor,
-                BorderStyle = BorderStyle.FixedSingle,
-                Cursor = Cursors.Hand,
-                Enabled = false
-            };
+            hotkeyBox = CreateHotkeyBox();
             hotkeyBox.KeyDown += hotkeyBox_KeyDown;
             BindTranslation("Shortcut", text => hotkeyBox.AccessibleName = text);
             BindTranslation("Press Ctrl or Alt with a key to turn vibranceGUI on or off from any program. Backspace removes it.",
@@ -576,6 +567,84 @@ namespace vibrance.GUI.common
             slider.StateTracking.Position.Color2 = TextColor;
             BindTranslation(name, text => slider.AccessibleName = text);
             return slider;
+        }
+
+        /// <summary>Gives a menu the colors of the cards instead of the default light-gray margin.</summary>
+        private static void StyleMenu(ContextMenuStrip menu)
+        {
+            menu.Renderer = new ToolStripProfessionalRenderer(new MenuColors()) { RoundedEdges = false };
+            menu.ShowImageMargin = false;
+            menu.BackColor = CardColor;
+            menu.ForeColor = TextColor;
+            menu.Padding = new Padding(4);
+            foreach (ToolStripItem item in menu.Items)
+            {
+                item.ForeColor = TextColor;
+                if (item is ToolStripMenuItem)
+                    item.Padding = new Padding(8, 5, 8, 5);
+            }
+            menu.HandleCreated += (sender, e) => ApplyRoundedCorners(((Control)sender).Handle);
+        }
+
+        /// <summary>Asks Windows 11 for small rounded corners. Older versions ignore it.</summary>
+        private static void ApplyRoundedCorners(IntPtr handle)
+        {
+            const int windowCornerPreference = 33;
+            int roundSmall = 3;
+            DwmSetWindowAttribute(handle, windowCornerPreference, ref roundSmall, sizeof(int));
+        }
+
+        private sealed class MenuColors : ProfessionalColorTable
+        {
+            public MenuColors()
+            {
+                UseSystemColors = false;
+            }
+
+            public override Color ToolStripDropDownBackground => CardColor;
+            public override Color MenuBorder => BorderColor;
+            public override Color MenuItemBorder => ButtonColor;
+            public override Color MenuItemSelected => ButtonColor;
+            public override Color MenuItemSelectedGradientBegin => ButtonColor;
+            public override Color MenuItemSelectedGradientEnd => ButtonColor;
+            public override Color MenuItemPressedGradientBegin => ButtonColor;
+            public override Color MenuItemPressedGradientEnd => ButtonColor;
+            public override Color ImageMarginGradientBegin => CardColor;
+            public override Color ImageMarginGradientMiddle => CardColor;
+            public override Color ImageMarginGradientEnd => CardColor;
+            public override Color SeparatorDark => BorderColor;
+            public override Color SeparatorLight => CardColor;
+        }
+
+        /// <summary>A read-only field with the same rounded dark look as the language selector.</summary>
+        private static KryptonTextBox CreateHotkeyBox()
+        {
+            var box = new KryptonTextBox
+            {
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = new Padding(0, 0, 12, 0),
+                ReadOnly = true,
+                ShortcutsEnabled = false,
+                TextAlign = HorizontalAlignment.Center,
+                Cursor = Cursors.Hand,
+                Enabled = false
+            };
+            box.StateCommon.Back.Color1 = InsetColor;
+            box.StateCommon.Content.Color1 = TextColor;
+            box.StateCommon.Border.DrawBorders = PaletteDrawBorders.All;
+            box.StateCommon.Border.Color1 = BorderColor;
+            box.StateCommon.Border.Color2 = BorderColor;
+            box.StateCommon.Border.Rounding = 6;
+            box.StateCommon.Border.Width = 1;
+            // The accent border shows that the field is waiting for a key combination.
+            box.StateActive.Border.Color1 = AccentColor;
+            box.StateActive.Border.Color2 = AccentColor;
+            box.StateDisabled.Back.Color1 = InsetColor;
+            box.StateDisabled.Content.Color1 = MutedColor;
+            // Selecting the whole text shows that the next combination replaces it.
+            box.Enter += (sender, e) => box.SelectAll();
+            box.MouseUp += (sender, e) => box.SelectAll();
+            return box;
         }
 
         private KryptonComboBox CreateCombo(string name)
