@@ -1,14 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Media;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 using System.Windows.Forms;
-using System.Windows.Forms.VisualStyles;
 using vibrance.GUI.common;
 
 namespace vibrance.GUI.NVIDIA
@@ -54,13 +48,6 @@ namespace vibrance.GUI.NVIDIA
 
         [DllImport(
             "vibranceDLL.dll",
-            EntryPoint = "?getDVCInfo@vibrance@vibranceDLL@@QAE_NPAUNV_DISPLAY_DVC_INFO@12@H@Z",
-            CallingConvention = CallingConvention.StdCall,
-            CharSet = CharSet.Ansi)]
-        static extern bool getDVCInfo(ref NvDisplayDvcInfo info, int defaultHandle);
-
-        [DllImport(
-            "vibranceDLL.dll",
             EntryPoint = "?enumerateNvidiaDisplayHandle@vibrance@vibranceDLL@@QAEHH@Z",
             CallingConvention = CallingConvention.StdCall,
             CharSet = CharSet.Auto)]
@@ -72,20 +59,6 @@ namespace vibrance.GUI.NVIDIA
             CallingConvention = CallingConvention.StdCall,
             CharSet = CharSet.Auto)]
         static extern bool setDVCLevel([In] int defaultHandle, [In] int level);
-
-        [DllImport(
-            "vibranceDLL.dll",
-            EntryPoint = "?isWindowActive@vibrance@vibranceDLL@@QAE_NPAPAUHWND__@@@Z",
-            CallingConvention = CallingConvention.StdCall,
-            CharSet = CharSet.Auto)]
-        static extern bool isWindowActive(ref IntPtr hwnd);
-
-        [DllImport(
-            "vibranceDLL.dll",
-            EntryPoint = "?isCsgoStarted@vibrance@vibranceDLL@@QAE_NPAPAUHWND__@@@Z",
-            CallingConvention = CallingConvention.StdCall,
-            CharSet = CharSet.Ansi)]
-        static extern bool isCsgoStarted(ref IntPtr hwnd);
 
         [DllImport(
             "vibranceDLL.dll",
@@ -101,12 +74,6 @@ namespace vibrance.GUI.NVIDIA
             CharSet = CharSet.Auto)]
         static extern NvSystemType getGpuSystemType(int gpuHandle);
 
-        [DllImport("user32.dll", CharSet = CharSet.Ansi)]
-        static extern int GetWindowTextLength([In] IntPtr hWnd);
-
-        [DllImport("user32.dll", CharSet = CharSet.Ansi)]
-        static extern int GetWindowTextA([In] IntPtr hWnd, [In, Out] StringBuilder lpString, [In] int nMaxCount);
-
         [DllImport(
             "vibranceDLL.dll",
             EntryPoint = "?getAssociatedNvidiaDisplayHandle@vibrance@vibranceDLL@@QAEHPBDH@Z",
@@ -119,13 +86,9 @@ namespace vibrance.GUI.NVIDIA
         public const int NvapiMaxPhysicalGpus = 64;
         public const int NvapiMaxLevel = 63;
         public const int NvapiDefaultLevel = 0;
+        private const int MaxDisplayHandles = 64;
 
-        public const string NvapiErrorInitFailed = "The graphics driver could not be initialized. Press OK to open the vibranceGUI guide.";
-        public const string NvapiErrorSystypeUnsupported = "VibranceProxy detected that you are running a Laptop with integrated NVIDIA card. " +
-            "NVIDIA Laptops are not supported because their NVIDIA drivers do not contain Digital Vibrance! " +
-            "You are missing the Digital Vibrance option in your NVIDIA Control Panel. VibranceGUI can not run on your system.";
         public const string NvapiErrorSystypeUnknown = "The NVIDIA system type could not be determined.";
-        public const string GuideLink = "https://vibrancegui.com/vibrance/guide";
 
         private static VibranceInfo _vibranceInfo;
         private static List<ApplicationSetting> _applicationSettings;
@@ -136,15 +99,14 @@ namespace vibrance.GUI.NVIDIA
 
         public NvidiaDynamicVibranceProxy(List<ApplicationSetting> savedApplicationSettings, Dictionary<string, List<ResolutionModeWrapper>> supportedResolutionModes)
         {
+            _applicationSettings = savedApplicationSettings;
+            _supportedResolutionModes = supportedResolutionModes;
+            _vibranceInfo = new VibranceInfo { displayHandles = new List<int>() };
+            bool reportedError = false;
             try
             {
-                _applicationSettings = savedApplicationSettings;
-                _supportedResolutionModes = supportedResolutionModes;
-                _vibranceInfo = new VibranceInfo();
                 if (initializeLibrary())
-                {
-                    InitializeProxy();
-                }
+                    reportedError = !InitializeProxy();
 
                 if (_vibranceInfo.isInitialized)
                 {
@@ -154,17 +116,16 @@ namespace vibrance.GUI.NVIDIA
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.ToString());
-                DialogResult result = MessageBox.Show(UiLanguage.Translate(NvapiErrorInitFailed), UiLanguage.Translate("vibranceGUI Error"),
-                    MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
-                if (result == DialogResult.OK)
-                {
-                    Process.Start(GuideLink);
-                }                
+                VibranceGUI.Log(ex);
+                _vibranceInfo.isInitialized = false;
             }
+
+            if (!_vibranceInfo.isInitialized && !reportedError)
+                VibranceGUI.ShowDriverInitError();
         }
 
-        private void InitializeProxy()
+        /// <summary>Returns false when it already told the user why NVIDIA cannot be used.</summary>
+        private bool InitializeProxy()
         {
             int[] gpuHandles = new int[NvapiMaxPhysicalGpus];
             int[] outputIds = new int[NvapiMaxPhysicalGpus];
@@ -180,7 +141,7 @@ namespace vibrance.GUI.NVIDIA
                         MessageBox.Show(UiLanguage.Translate(NvapiErrorSystypeUnknown), UiLanguage.Translate("vibranceGUI Error"),
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
                         _vibranceInfo.isInitialized = false; 
-                        return;
+                        return false;
                     }
                 }
             }
@@ -189,12 +150,12 @@ namespace vibrance.GUI.NVIDIA
 
             _vibranceInfo.activeOutput = getActiveOutputs(gpuHandles, outputIds);
             StringBuilder buffer = new StringBuilder(64);
-            char[] sz = new char[64];
             getGpuName(gpuHandles, buffer);
             _vibranceInfo.szGpuName = buffer.ToString();
             _vibranceInfo.defaultHandle = enumerateNvidiaDisplayHandle(0);
 
             _vibranceInfo.isInitialized = true;
+            return true;
         }
 
         private static void OnWinEventHook(object sender, WinEventHookEventArgs e)
@@ -202,7 +163,7 @@ namespace vibrance.GUI.NVIDIA
             if (!_vibranceInfo.shouldRun || e.Handle != WinEventHook.GetForegroundWindow())
                 return;
 
-            var profile = _applicationSettings.FirstOrDefault(x => string.Equals(x.Name, e.ProcessName, StringComparison.OrdinalIgnoreCase));
+            var profile = ApplicationSetting.FindForProcess(_applicationSettings, e.ProcessName, e.ProcessPath);
             if (profile == null)
             {
                 ResolutionHelper.RestoreProfileResolutions();
@@ -225,16 +186,16 @@ namespace vibrance.GUI.NVIDIA
             SetDisplayVibrance(displayHandle, profile.IngameLevel);
         }
 
-        private void EnumerateDisplayHandles()
+        private static void EnumerateDisplayHandles()
         {
-            for (int i = 0, displayHandle = 0; displayHandle != -1; i++)
+            _vibranceInfo.displayHandles.Clear();
+            // The DLL returns -1 after the last display. The limit only guards against a driver that never does.
+            for (int i = 0; i < MaxDisplayHandles; i++)
             {
-                if (_vibranceInfo.displayHandles == null)
-                    _vibranceInfo.displayHandles = new List<int>();
-
-                displayHandle = enumerateNvidiaDisplayHandle(i);
-                if (displayHandle != -1)
-                    _vibranceInfo.displayHandles.Add(displayHandle);
+                int displayHandle = enumerateNvidiaDisplayHandle(i);
+                if (displayHandle == -1)
+                    break;
+                _vibranceInfo.displayHandles.Add(displayHandle);
             }
         }
 
@@ -280,7 +241,23 @@ namespace vibrance.GUI.NVIDIA
             _vibranceEnabled = enabled;
             ApplyDesktopVibrance();
             if (enabled)
-                _hook.RefreshForegroundWindow();
+                _hook?.RefreshForegroundWindow();
+        }
+
+        public void RefreshDisplays()
+        {
+            if (!_vibranceInfo.isInitialized)
+                return;
+
+            EnumerateDisplayHandles();
+            _vibranceInfo.defaultHandle = enumerateNvidiaDisplayHandle(0);
+            // Handles from before the change may no longer be valid.
+            _gameDisplayHandle = -1;
+            if (_vibranceInfo.shouldRun)
+            {
+                ApplyDesktopVibrance();
+                _hook?.RefreshForegroundWindow();
+            }
         }
 
         public void SetNeverSwitchResolution(bool neverChangeResolution)
@@ -300,15 +277,6 @@ namespace vibrance.GUI.NVIDIA
             _vibranceInfo.userVibranceSettingActive = vibranceIngameLevel;
         }
 
-        public void SetSleepInterval(int interval)
-        {
-            _vibranceInfo.sleepInterval = interval;
-        }
-
-        public void HandleDvc()
-        {
-        }
-
         public void SetAffectPrimaryMonitorOnly(bool affectPrimaryMonitorOnly)
         {
             _vibranceInfo.affectPrimaryMonitorOnly = affectPrimaryMonitorOnly;
@@ -325,7 +293,7 @@ namespace vibrance.GUI.NVIDIA
 
         public bool UnloadLibraryEx()
         {
-            _hook.RemoveWinEventHook();
+            _hook?.RemoveWinEventHook();
             return unloadLibrary();
         }
 
