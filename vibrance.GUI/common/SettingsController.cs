@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml;
@@ -29,23 +30,45 @@ namespace vibrance.GUI.common
 
         const string SzSectionName = "Settings";
         const string SzKeyNameInactive = "inactiveValue";
-        const string SzKeyNameRefreshRate = "refreshRate";
         const string SzKeyNameAffectPrimaryMonitorOnly = "affectPrimaryMonitorOnly";
         const string SzKeyNameNeverSwitchResolution = "neverSwitchResolution";
         const string SzKeyNameLanguage = "language";
+        internal const string SzKeyNameTrayHintShown = "trayHintShown";
 
-        private string _fileName = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData).ToString() + "\\vibranceGUI\\vibranceGUI.ini";
-        private string _fileNameApplicationSettings = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData).ToString() + "\\vibranceGUI\\applicationData.xml";
+        private static readonly string SettingsDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vibranceGUI");
+        private readonly string _fileName = Path.Combine(SettingsDirectory, "vibranceGUI.ini");
+        private readonly string _fileNameApplicationSettings = Path.Combine(SettingsDirectory, "applicationData.xml");
 
+        /// <summary>True when applicationData.xml exists but could not be read during the last ReadVibranceSettings call.</summary>
+        internal bool ProfilesUnreadable { get; private set; }
+
+        /// <summary>Copy of the unreadable profiles file, or null if no copy could be made.</summary>
+        internal string ProfilesBackupPath { get; private set; }
+
+        /// <summary>Default, minimum and maximum vibrance levels for each graphics provider.</summary>
+        internal static void GetLevelRange(GraphicsAdapter graphicsAdapter, out int defaultLevel, out int minLevel, out int maxLevel)
+        {
+            if (graphicsAdapter == GraphicsAdapter.Amd)
+            {
+                defaultLevel = 100;
+                minLevel = 0;
+                maxLevel = 300;
+                return;
+            }
+
+            defaultLevel = NvidiaDynamicVibranceProxy.NvapiDefaultLevel;
+            minLevel = NvidiaDynamicVibranceProxy.NvapiDefaultLevel;
+            maxLevel = NvidiaDynamicVibranceProxy.NvapiMaxLevel;
+        }
 
         public bool SetVibranceSettings(string windowsLevel, string affectPrimaryMonitorOnly, string neverSwitchResolution, List<ApplicationSetting> applicationSettings)
         {
             string temporaryFile = _fileNameApplicationSettings + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(_fileNameApplicationSettings));
+                Directory.CreateDirectory(SettingsDirectory);
                 XmlSerializer serializer = new XmlSerializer(typeof(List<ApplicationSetting>));
-                using (var writer = XmlWriter.Create(temporaryFile))
+                using (var writer = XmlWriter.Create(temporaryFile, new XmlWriterSettings { Indent = true }))
                 {
                     serializer.Serialize(writer, applicationSettings);
                 }
@@ -86,7 +109,7 @@ namespace vibrance.GUI.common
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(_fileName));
+                Directory.CreateDirectory(SettingsDirectory);
                 return WritePrivateProfileString(SzSectionName, szKeyName, value, _fileName);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -96,11 +119,10 @@ namespace vibrance.GUI.common
             }
         }
 
+        /// <summary>Returns the saved language code, or an empty string if none was saved yet.</summary>
         internal string ReadLanguage()
         {
-            var language = new StringBuilder(8);
-            GetPrivateProfileString(SzSectionName, SzKeyNameLanguage, "en", language, (uint)language.Capacity, _fileName);
-            return language.ToString();
+            return ReadValue(SzKeyNameLanguage, "");
         }
 
         internal bool SaveLanguage(string language)
@@ -108,100 +130,91 @@ namespace vibrance.GUI.common
             return SetVibranceSetting(SzKeyNameLanguage, language);
         }
 
-        public void ReadVibranceSettings(GraphicsAdapter graphicsAdapter, out int vibranceWindowsLevel, out bool affectPrimaryMonitorOnly, out bool neverSwitchResolution, out List<ApplicationSetting> applicationSettings)
+        internal bool ReadFlag(string szKeyName)
         {
-            int defaultLevel = 0; 
-            int maxLevel = 0;
-            if (graphicsAdapter == GraphicsAdapter.Nvidia)
-            {
-                defaultLevel = NvidiaDynamicVibranceProxy.NvapiDefaultLevel;
-                maxLevel = NvidiaDynamicVibranceProxy.NvapiMaxLevel;
-            }
-            if (graphicsAdapter == GraphicsAdapter.Amd)
-            {
-                // todo
-                defaultLevel = 100;
-                maxLevel = 300;
-            }
-
-            if (!IsFileExisting(_fileName) || !IsFileExisting(_fileNameApplicationSettings))
-            {
-                vibranceWindowsLevel = defaultLevel;
-                affectPrimaryMonitorOnly = false;
-                applicationSettings = new List<ApplicationSetting>();
-                neverSwitchResolution = false;
-                return;
-            }
-
-            string szDefault = "";
-
-            StringBuilder szValueInactive = new StringBuilder(1024);
-            GetPrivateProfileString(SzSectionName,
-                SzKeyNameInactive,
-                szDefault,
-                szValueInactive,
-                Convert.ToUInt32(szValueInactive.Capacity),
-                _fileName);
-
-            StringBuilder szValueRefreshRate = new StringBuilder(1024);
-            GetPrivateProfileString(SzSectionName,
-                SzKeyNameRefreshRate,
-                szDefault,
-                szValueRefreshRate,
-                Convert.ToUInt32(szValueRefreshRate.Capacity),
-                _fileName);
-
-            StringBuilder szValueAffectPrimaryMonitorOnly = new StringBuilder(1024);
-            GetPrivateProfileString(SzSectionName,
-                SzKeyNameAffectPrimaryMonitorOnly,
-                "false",
-                szValueAffectPrimaryMonitorOnly,
-                Convert.ToUInt32(szValueAffectPrimaryMonitorOnly.Capacity),
-                _fileName);
-
-            StringBuilder szValueNeverSwitchResolution = new StringBuilder(1024);
-            GetPrivateProfileString(SzSectionName,
-                SzKeyNameNeverSwitchResolution,
-                "false",
-                szValueNeverSwitchResolution,
-                Convert.ToUInt32(szValueNeverSwitchResolution.Capacity),
-                _fileName);
-
-            try
-            {
-                vibranceWindowsLevel = int.Parse(szValueInactive.ToString());
-                affectPrimaryMonitorOnly = bool.Parse(szValueAffectPrimaryMonitorOnly.ToString());
-                neverSwitchResolution = bool.Parse(szValueNeverSwitchResolution.ToString());
-            }
-            catch (Exception)
-            {
-                vibranceWindowsLevel = defaultLevel;
-                affectPrimaryMonitorOnly = false;
-                applicationSettings = new List<ApplicationSetting>();
-                neverSwitchResolution = false;
-                return;
-            }
-
-            if (vibranceWindowsLevel < defaultLevel || vibranceWindowsLevel > maxLevel)
-                vibranceWindowsLevel = defaultLevel;
-
-            try
-            {
-                XmlSerializer serializer = new XmlSerializer(typeof(List<ApplicationSetting>));
-                using (var reader = XmlReader.Create(_fileNameApplicationSettings))
-                {
-                    applicationSettings = (List<ApplicationSetting>)serializer.Deserialize(reader);
-                }
-            }
-            catch (Exception)
-            {
-                applicationSettings = new List<ApplicationSetting>();
-            }
+            return bool.TryParse(ReadValue(szKeyName, "false"), out bool value) && value;
         }
 
-        private bool IsFileExisting(string szFilename)
+        private string ReadValue(string szKeyName, string defaultValue)
         {
-            return File.Exists(szFilename);
+            var value = new StringBuilder(1024);
+            GetPrivateProfileString(SzSectionName, szKeyName, defaultValue, value, (uint)value.Capacity, _fileName);
+            return value.ToString().Trim();
+        }
+
+        public void ReadVibranceSettings(GraphicsAdapter graphicsAdapter, out int vibranceWindowsLevel, out bool affectPrimaryMonitorOnly, out bool neverSwitchResolution, out List<ApplicationSetting> applicationSettings)
+        {
+            GetLevelRange(graphicsAdapter, out int defaultLevel, out int minLevel, out int maxLevel);
+
+            vibranceWindowsLevel = defaultLevel;
+            affectPrimaryMonitorOnly = false;
+            neverSwitchResolution = false;
+            applicationSettings = new List<ApplicationSetting>();
+            ProfilesUnreadable = false;
+            ProfilesBackupPath = null;
+
+            // Each value falls back to its own default, so one unreadable value never discards the others.
+            if (File.Exists(_fileName))
+            {
+                if (int.TryParse(ReadValue(SzKeyNameInactive, ""), out int level) && level >= minLevel && level <= maxLevel)
+                    vibranceWindowsLevel = level;
+                affectPrimaryMonitorOnly = ReadFlag(SzKeyNameAffectPrimaryMonitorOnly);
+                neverSwitchResolution = ReadFlag(SzKeyNameNeverSwitchResolution);
+            }
+
+            if (File.Exists(_fileNameApplicationSettings))
+            {
+                try
+                {
+                    XmlSerializer serializer = new XmlSerializer(typeof(List<ApplicationSetting>));
+                    using (var reader = XmlReader.Create(_fileNameApplicationSettings))
+                    {
+                        applicationSettings = (List<ApplicationSetting>)serializer.Deserialize(reader) ?? new List<ApplicationSetting>();
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException || ex is XmlException || ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    Trace.TraceError("Could not read vibranceGUI game profiles: {0}", ex);
+                    applicationSettings = new List<ApplicationSetting>();
+                    ProfilesUnreadable = true;
+                    ProfilesBackupPath = BackUpFile(_fileNameApplicationSettings);
+                }
+            }
+
+            applicationSettings = NormalizeProfiles(applicationSettings, minLevel, maxLevel);
+        }
+
+        /// <summary>Drops empty entries and duplicates, fills missing names and keeps levels in range.</summary>
+        private static List<ApplicationSetting> NormalizeProfiles(List<ApplicationSetting> profiles, int minLevel, int maxLevel)
+        {
+            var result = new List<ApplicationSetting>();
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ApplicationSetting profile in profiles.Where(profile => profile != null && !string.IsNullOrWhiteSpace(profile.FileName)))
+            {
+                if (!paths.Add(profile.FileName))
+                    continue;
+
+                if (string.IsNullOrWhiteSpace(profile.Name))
+                    profile.Name = Path.GetFileNameWithoutExtension(profile.FileName);
+                profile.IngameLevel = Math.Max(minLevel, Math.Min(maxLevel, profile.IngameLevel));
+                result.Add(profile);
+            }
+            return result;
+        }
+
+        private static string BackUpFile(string path)
+        {
+            string backup = path + "." + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".bak";
+            try
+            {
+                File.Copy(path, backup, true);
+                return backup;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Trace.TraceError("Could not back up {0}: {1}", path, ex);
+                return null;
+            }
         }
     }
 }
