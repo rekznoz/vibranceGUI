@@ -17,7 +17,7 @@ using System.Runtime.InteropServices;
 // The test project checks internal helpers such as profile import, path matching and level limits.
 [assembly: InternalsVisibleTo("vibrance.GUI.Tests")]
 
-// Raise these three values before each release: the update check compares them with the latest GitHub release.
+// Raise these three values before each release so the exe shows which version it is.
 [assembly: AssemblyVersion("2.5.0.0")]
 [assembly: AssemblyFileVersion("2.5.0.0")]
 [assembly: AssemblyInformationalVersion("2.5.0")]
