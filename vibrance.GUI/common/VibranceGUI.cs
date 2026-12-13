@@ -6,9 +6,9 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Windows.Forms;
 using Krypton.Toolkit;
+using Microsoft.Win32;
 using Application = System.Windows.Forms.Application;
 using MessageBox = System.Windows.Forms.MessageBox;
 
@@ -24,6 +24,14 @@ namespace vibrance.GUI.common
         private IRegistryController _registryController;
         private const string AppName = "vibranceGUI";
         private const string SaveError = "Your settings could not be saved. Check that the settings folder is writable.";
+        private const string ProfilesUnreadableError = "Your game profiles could not be read.";
+        private const string ProfilesBackupError = "Your game profiles could not be read. A copy of the file was saved as {0}.";
+        private const string MissingExecutableHint = "Executable not found. The profile still applies to processes with this name.";
+        private const string TrayHint = "vibranceGUI is still running in the notification area.";
+        private const string DriverInitFailed = "The graphics driver could not be initialized. Press OK to open the support page.";
+        internal const string SupportLink = "https://github.com/rekznoz/vibranceGUI/issues";
+        private const long MaxLogBytes = 1024 * 1024;
+        private static readonly object LogLock = new object();
 
         private bool _allowVisible;
         private readonly List<Action> _languageBindings = new List<Action>();
@@ -32,8 +40,14 @@ namespace vibrance.GUI.common
         private ListViewItem _editingProfile;
         private bool _settingsLoaded;
         private bool _settingsDirty;
+        private bool _startupScheduled;
+        private bool _confirmingProfileChanges;
+        private bool _systemEventsSubscribed;
+        private Timer _displayRefreshTimer;
         private List<ApplicationSetting> _applicationSettings;
-        private readonly List<ResolutionModeWrapper> _supportedResolutionList;
+        private readonly Dictionary<string, List<ResolutionModeWrapper>> _supportedResolutionModes =
+            new Dictionary<string, List<ResolutionModeWrapper>>(StringComparer.OrdinalIgnoreCase);
+        private List<ResolutionModeWrapper> _supportedResolutionList;
         private readonly List<ResolutionModeWrapper> _profileResolutionModes = new List<ResolutionModeWrapper>();
         private ResolutionModeWrapper _selectedProfileResolution;
         private uint[] _profileRefreshRates = new uint[0];
@@ -41,7 +55,7 @@ namespace vibrance.GUI.common
 
         public VibranceGUI(
             Func<List<ApplicationSetting>, Dictionary<string, List<ResolutionModeWrapper>>, IVibranceProxy> getProxy,
-            int defaultWindowsLevel, 
+            int defaultWindowsLevel,
             int minTrackBarValue,
             int maxTrackBarValue,
             int defaultIngameValue,
@@ -61,19 +75,12 @@ namespace vibrance.GUI.common
             ShowVibranceValue(windowsVibranceValue, trackBarWindowsLevel);
             profileVibranceSlider.Maximum = maxTrackBarValue;
             profileVibranceSlider.Minimum = minTrackBarValue;
+            // The controls stay disabled until the driver and the settings are ready.
+            SetGuiEnabledFlag(false);
 
-            var supportedResolutionModes = new Dictionary<string, List<ResolutionModeWrapper>>(StringComparer.OrdinalIgnoreCase);
-            foreach (Screen screen in Screen.AllScreens)
-            {
-                List<ResolutionModeWrapper> availableResolutions = ResolutionHelper.EnumerateSupportedResolutionModes(screen.DeviceName);
-                supportedResolutionModes.Add(screen.DeviceName, availableResolutions);
-                if (screen.Primary)
-                    _supportedResolutionList = availableResolutions;
-            }
+            LoadSupportedResolutionModes();
             _applicationSettings = new List<ApplicationSetting>();
-            _v = getProxy(_applicationSettings, supportedResolutionModes);
-
-            backgroundWorker.RunWorkerAsync();
+            _v = getProxy(_applicationSettings, _supportedResolutionModes);
         }
 
         protected override void SetVisibleCore(bool value)
@@ -96,6 +103,13 @@ namespace vibrance.GUI.common
         {
             base.OnHandleCreated(e);
             ApplyDarkCaption(Handle);
+
+            // The handle can be created again later, for example when ShowInTaskbar changes. Start only once.
+            if (!_startupScheduled)
+            {
+                _startupScheduled = true;
+                BeginInvoke((MethodInvoker)StartVibrance);
+            }
         }
 
         internal static void ApplyDarkCaption(IntPtr handle)
@@ -113,34 +127,39 @@ namespace vibrance.GUI.common
             _allowVisible = value;
         }
 
-        private void Form1_Load(object sender, EventArgs e)
-        {
-            SetGuiEnabledFlag(false);
-        }
-
         private void Form1_Resize(object sender, EventArgs e)
         {
             if (this.WindowState == FormWindowState.Minimized)
             {
-                //this.notifyIcon.Visible = true;
-                //this.notifyIcon.ShowBalloonTip(250);
+                bool wasVisible = this.Visible;
                 this.Hide();
+                if (wasVisible)
+                    ShowTrayHintOnce();
             }
         }
 
-        private void backgroundWorker_DoWork(object sender, DoWorkEventArgs e)
+        private void ShowTrayHintOnce()
         {
-            while (!this.IsHandleCreated)
-            {
-                Thread.Sleep(500);
-            }
+            var settingsController = new SettingsController();
+            if (settingsController.ReadFlag(SettingsController.SzKeyNameTrayHintShown))
+                return;
 
-            this.Invoke((MethodInvoker)delegate
+            notifyIcon.BalloonTipText = UiLanguage.Translate(TrayHint);
+            notifyIcon.ShowBalloonTip(3000);
+            settingsController.SetVibranceSetting(SettingsController.SzKeyNameTrayHintShown, bool.TrueString);
+        }
+
+        private void StartVibrance()
+        {
+            try
             {
                 ReadVibranceSettings(out int vibranceWindowsLevel, out bool affectPrimaryMonitorOnly, out bool neverSwitchResolution);
 
                 if (!_v.GetVibranceInfo().isInitialized)
+                {
+                    SetStatusText("●  Unavailable", WarningColor);
                     return;
+                }
 
                 _v.SetApplicationSettings(_applicationSettings);
                 _v.SetAffectPrimaryMonitorOnly(affectPrimaryMonitorOnly);
@@ -149,12 +168,26 @@ namespace vibrance.GUI.common
                 _v.SetVibranceWindowsLevel(vibranceWindowsLevel);
                 SetGuiEnabledFlag(true);
                 SetStatusText("●  Active", ActiveColor);
-                statusButton.Enabled = true;
-            });
+                SetStatusAvailable(true);
+
+                SystemEvents.DisplaySettingsChanged += SystemEvents_DisplaySettingsChanged;
+                SystemEvents.PowerModeChanged += SystemEvents_PowerModeChanged;
+                _systemEventsSubscribed = true;
+            }
+            catch (Exception ex)
+            {
+                Log(ex);
+                SetStatusText("●  Unavailable", WarningColor);
+                MessageBox.Show(this, UiLanguage.Translate("An unexpected error occurred. The details were saved to vibranceGUI.log."),
+                    UiLanguage.Translate("vibranceGUI Error"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private void Form1_FormClosing(object sender, FormClosingEventArgs e)
         {
+            if (e.CloseReason == CloseReason.UserClosing)
+                ConfirmPendingProfileChanges();
+
             CommitVibranceInput(windowsVibranceValue, trackBarWindowsLevel);
             if (_settingsDirty)
                 ForceSaveVibranceSettings(e.CloseReason == CloseReason.UserClosing);
@@ -167,9 +200,30 @@ namespace vibrance.GUI.common
             this.Close();
         }
 
-        private static void OpenLink(string url)
+        private void openToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            ShowFromTray();
+        }
+
+        internal static void OpenLink(string url)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
+            {
+                Log(ex);
+            }
+        }
+
+        internal static void ShowDriverInitError()
+        {
+            if (MessageBox.Show(UiLanguage.Translate(DriverInitFailed), UiLanguage.Translate("vibranceGUI Error"),
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.OK)
+            {
+                OpenLink(SupportLink);
+            }
         }
 
         private void trackBarWindowsLevel_ValueChanged(object sender, EventArgs e)
@@ -218,6 +272,19 @@ namespace vibrance.GUI.common
 
         private void statusButton_Click(object sender, EventArgs e)
         {
+            ToggleVibrance();
+        }
+
+        private void trayToggleItem_Click(object sender, EventArgs e)
+        {
+            ToggleVibrance();
+        }
+
+        private void ToggleVibrance()
+        {
+            if (!statusButton.Enabled)
+                return;
+
             bool enabled = !_vibranceEnabled;
             _v.SetVibranceEnabled(enabled);
             _vibranceEnabled = enabled;
@@ -228,10 +295,17 @@ namespace vibrance.GUI.common
         {
             _statusText = english;
             statusButton.Text = UiLanguage.Translate(english);
+            trayToggleItem.Text = statusButton.Text;
             statusButton.StateCommon.Content.ShortText.Color1 = color;
             statusButton.StateCommon.Content.ShortText.Color2 = color;
             statusButton.OverrideFocus.Content.ShortText.Color1 = color;
             statusButton.OverrideFocus.Content.ShortText.Color2 = color;
+        }
+
+        private void SetStatusAvailable(bool available)
+        {
+            statusButton.Enabled = available;
+            trayToggleItem.Enabled = available;
         }
 
         private void BindTranslation(string english, Action<string> apply)
@@ -251,7 +325,9 @@ namespace vibrance.GUI.common
             foreach (Action update in _languageBindings)
                 update();
             statusButton.Text = UiLanguage.Translate(_statusText);
+            trayToggleItem.Text = statusButton.Text;
             UpdateProfileEditorTitle();
+            UpdateMissingExecutableHints();
             if (_editingProfile != null)
                 RefreshProfileResolutionFilters(profileRefreshRateFilter.SelectedIndex, profileScalingFilter.SelectedIndex);
 
@@ -264,6 +340,13 @@ namespace vibrance.GUI.common
 
         private void notifyIcon_MouseClick(object sender, MouseEventArgs e)
         {
+            // The right button opens the tray menu; only the left button opens the window.
+            if (e.Button == MouseButtons.Left)
+                ShowFromTray();
+        }
+
+        private void ShowFromTray()
+        {
             _allowVisible = true;
             this.Show();
 
@@ -272,6 +355,7 @@ namespace vibrance.GUI.common
 
             this.Refresh();
             this.ShowInTaskbar = true;
+            this.Activate();
         }
 
         private void checkBoxPrimaryMonitorOnly_CheckedChanged(object sender, EventArgs e)
@@ -284,7 +368,7 @@ namespace vibrance.GUI.common
             this._v.SetAffectPrimaryMonitorOnly(this.checkBoxPrimaryMonitorOnly.Checked);
             QueueSettingsSave();
         }
-        
+
         private void checkBoxNeverChangeResolutions_CheckedChanged(object sender, EventArgs e)
         {
             if (this._v == null)
@@ -331,25 +415,31 @@ namespace vibrance.GUI.common
 
         private void SetGuiEnabledFlag(bool flag)
         {
-            this.Invoke((MethodInvoker)delegate
-            {
-                this.trackBarWindowsLevel.Enabled = flag;
-                this.windowsVibranceValue.Enabled = flag;
-                this.checkBoxAutostart.Enabled = flag;
-                this.checkBoxPrimaryMonitorOnly.Enabled = flag;
-                this.checkBoxNeverChangeResolutions.Enabled = flag;
-                this.buttonAddProgram.Enabled = flag;
-                this.buttonProcessExplorer.Enabled = flag;
-                this.listApplications.Enabled = flag;
-                UpdateProfileActions();
-            });
+            this.trackBarWindowsLevel.Enabled = flag;
+            this.windowsVibranceValue.Enabled = flag;
+            this.checkBoxAutostart.Enabled = flag;
+            this.checkBoxPrimaryMonitorOnly.Enabled = flag;
+            this.checkBoxNeverChangeResolutions.Enabled = flag;
+            this.buttonAddProgram.Enabled = flag;
+            this.buttonProcessExplorer.Enabled = flag;
+            this.listApplications.Enabled = flag;
+            UpdateProfileActions();
         }
 
         private void CleanUp()
         {
             try
             {
-                statusButton.Enabled = false;
+                if (_systemEventsSubscribed)
+                {
+                    // SystemEvents keeps static references to its handlers.
+                    SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
+                    SystemEvents.PowerModeChanged -= SystemEvents_PowerModeChanged;
+                    _systemEventsSubscribed = false;
+                }
+                _displayRefreshTimer?.Stop();
+
+                SetStatusAvailable(false);
                 SetStatusText("Closing...", WarningColor);
                 this.Update();
                 if (_v != null && _v.GetVibranceInfo().isInitialized)
@@ -365,32 +455,49 @@ namespace vibrance.GUI.common
             }
         }
 
-        public static void Log(Exception ex)
+        /// <summary>
+        /// Best-effort restore of the desktop resolution and neutral vibrance when the process is about to
+        /// end because of an unhandled error.
+        /// </summary>
+        internal void RestoreDisplayDefaults()
         {
-            using (StreamWriter w = File.AppendText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vibranceGUI.log")))
+            try
             {
-                w.Write("\r\nLog Entry : ");
-                w.WriteLine("{0} {1}", DateTime.Now.ToLongTimeString(),
-                    DateTime.Now.ToLongDateString());
-                w.WriteLine("Exception Found:\nType: {0}", ex.GetType().FullName);
-                w.WriteLine("Message: {0}", ex.Message);
-                w.WriteLine("Source: {0}", ex.Source);
-                w.WriteLine("Stacktrace: {0}", ex.StackTrace);
-                w.WriteLine("Exception String: {0}", ex.ToString());
-
-                w.WriteLine("-------------------------------");
+                if (_v != null && _v.GetVibranceInfo().isInitialized)
+                    _v.HandleDvcExit();
+            }
+            catch (Exception ex)
+            {
+                Log(ex);
             }
         }
 
-        public static void Log(string msg)
+        public static void Log(Exception ex)
         {
-            using (StreamWriter w = File.AppendText("vibranceGUI_log.txt"))
+            try
             {
-                w.Write("\r\nLog Entry : ");
-                w.WriteLine("{0} {1}", DateTime.Now.ToLongTimeString(),
-                    DateTime.Now.ToLongDateString());
-                w.WriteLine(msg);
-                w.WriteLine("-------------------------------");
+                string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName);
+                Directory.CreateDirectory(directory);
+                string path = Path.Combine(directory, "vibranceGUI.log");
+                string entry = string.Format("{0:yyyy-MM-dd HH:mm:ss} {1}{2}{3}{2}",
+                    DateTime.Now, ex, Environment.NewLine, new string('-', 31));
+
+                lock (LogLock)
+                {
+                    // Keep one previous file so the log never grows without limit.
+                    var file = new FileInfo(path);
+                    if (file.Exists && file.Length > MaxLogBytes)
+                    {
+                        string previous = path + ".old";
+                        File.Delete(previous);
+                        File.Move(path, previous);
+                    }
+                    File.AppendAllText(path, entry);
+                }
+            }
+            catch (Exception logError) when (logError is IOException || logError is UnauthorizedAccessException)
+            {
+                Trace.TraceError("Could not write the vibranceGUI log: {0}", logError);
             }
         }
 
@@ -402,35 +509,71 @@ namespace vibrance.GUI.common
             SettingsController settingsController = new SettingsController();
             settingsController.ReadVibranceSettings(_v.GraphicsAdapter, out vibranceWindowsLevel, out affectPrimaryMonitorOnly, out neverSwitchResolution, out _applicationSettings);
 
-            if (this.IsHandleCreated)
+            //no null check needed, SettingsController always returns values inside the slider range.
+            trackBarWindowsLevel.Value = vibranceWindowsLevel;
+            ShowVibranceValue(windowsVibranceValue, trackBarWindowsLevel);
+            checkBoxPrimaryMonitorOnly.Checked = affectPrimaryMonitorOnly;
+            checkBoxNeverChangeResolutions.Checked = neverSwitchResolution;
+
+            InitializeApplicationList();
+            listApplications.BeginUpdate();
+            try
             {
-                //no null check needed, SettingsController will always return matching values.
-                trackBarWindowsLevel.Value = vibranceWindowsLevel;
-                ShowVibranceValue(windowsVibranceValue, trackBarWindowsLevel);
-                checkBoxPrimaryMonitorOnly.Checked = affectPrimaryMonitorOnly;
-                checkBoxNeverChangeResolutions.Checked = neverSwitchResolution;
-                foreach (ApplicationSetting application in _applicationSettings.ToList())
+                // Profiles stay even when their executable is missing, for example on a disconnected drive:
+                // detection uses the process name, so they still work, and the next save keeps them.
+                foreach (ApplicationSetting application in _applicationSettings)
                 {
-                    if (!File.Exists(application.FileName))
-                    {
-                        _applicationSettings.Remove(application);
-                        continue;
-                    }                        
-
-                    InitializeApplicationList();
-
-                    Icon icon = Icon.ExtractAssociatedIcon(application.FileName);
-                    if (icon != null)
-                    {
+                    using (Icon icon = GetProgramIcon(application.FileName))
                         this.listApplications.LargeImageList.Images.Add(icon);
-                        ListViewItem lvi = new ListViewItem(application.Name);
-                        lvi.ImageIndex = this.listApplications.Items.Count;
-                        lvi.Tag = application.FileName;
-                        this.listApplications.Items.Add(lvi);
-                    }
+                    ListViewItem lvi = new ListViewItem(application.Name);
+                    lvi.ImageIndex = this.listApplications.Items.Count;
+                    lvi.Tag = application.FileName;
+                    this.listApplications.Items.Add(lvi);
                 }
-                UpdateProfileActions();
-                _settingsLoaded = true;
+            }
+            finally
+            {
+                listApplications.EndUpdate();
+            }
+            UpdateMissingExecutableHints();
+            UpdateProfileActions();
+            _settingsLoaded = true;
+
+            if (settingsController.ProfilesUnreadable)
+            {
+                string message = settingsController.ProfilesBackupPath == null
+                    ? UiLanguage.Translate(ProfilesUnreadableError)
+                    : string.Format(UiLanguage.Translate(ProfilesBackupError), settingsController.ProfilesBackupPath);
+                MessageBox.Show(this, message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        /// <summary>Returns the executable's icon, or the generic application icon when it cannot be read.</summary>
+        private static Icon GetProgramIcon(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    Icon icon = Icon.ExtractAssociatedIcon(path);
+                    if (icon != null)
+                        return icon;
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // UNC paths and unreadable files fall back to the generic icon.
+            }
+            return (Icon)SystemIcons.Application.Clone();
+        }
+
+        private void UpdateMissingExecutableHints()
+        {
+            foreach (ListViewItem item in listApplications.Items)
+            {
+                bool missing = !File.Exists(item.Tag as string);
+                item.ForeColor = missing ? MutedColor : TextColor;
+                item.ToolTipText = missing ? UiLanguage.Translate(MissingExecutableHint) : "";
             }
         }
 
@@ -458,16 +601,17 @@ namespace vibrance.GUI.common
         {
             InitializeApplicationList();
 
-            OpenFileDialog fileDialog = new OpenFileDialog();
-            fileDialog.Title = UiLanguage.Translate("Select a game executable");
-            DialogResult result = fileDialog.ShowDialog();
-            if (result == DialogResult.OK && fileDialog.CheckFileExists && fileDialog.SafeFileName != null)
+            using (OpenFileDialog fileDialog = new OpenFileDialog())
             {
-                Icon icon = Icon.ExtractAssociatedIcon(fileDialog.FileName);
-                if (icon != null)
+                fileDialog.Title = UiLanguage.Translate("Select a game executable");
+                DialogResult result = fileDialog.ShowDialog(this);
+                if (result == DialogResult.OK && fileDialog.CheckFileExists && fileDialog.SafeFileName != null)
                 {
-                    ProcessExplorerEntry processExplorerEntry = new ProcessExplorerEntry(fileDialog.FileName, icon, Path.GetFileNameWithoutExtension(fileDialog.FileName));
-                    AddProgramIntern(processExplorerEntry);
+                    using (Icon icon = GetProgramIcon(fileDialog.FileName))
+                    {
+                        ProcessExplorerEntry processExplorerEntry = new ProcessExplorerEntry(fileDialog.FileName, icon, Path.GetFileNameWithoutExtension(fileDialog.FileName));
+                        AddProgramIntern(processExplorerEntry);
+                    }
                 }
             }
         }
@@ -490,24 +634,25 @@ namespace vibrance.GUI.common
         private void AddProgramIntern(ProcessExplorerEntry processExplorerEntry)
         {
             InitializeApplicationList();
-            
+
             if (!File.Exists(processExplorerEntry.Path))
                 return;
 
-            Icon icon = processExplorerEntry.Icon;
             string path = processExplorerEntry.Path;
             ListViewItem item = listApplications.Items.Cast<ListViewItem>()
-                .FirstOrDefault(row => string.Equals(row.Tag as string, path, StringComparison.OrdinalIgnoreCase));
-            if (item == null && icon != null)
+                .FirstOrDefault(row => ApplicationSetting.SamePath(row.Tag as string, path));
+            if (item == null)
             {
-                listApplications.LargeImageList.Images.Add(icon);
+                // The image list keeps its own copy of the icon.
+                if (processExplorerEntry.Icon != null)
+                    listApplications.LargeImageList.Images.Add(processExplorerEntry.Icon);
+                else
+                    using (Icon icon = GetProgramIcon(path))
+                        listApplications.LargeImageList.Images.Add(icon);
                 item = new ListViewItem(Path.GetFileNameWithoutExtension(path), listApplications.Items.Count) { Tag = path };
                 listApplications.Items.Add(item);
                 UpdateProfileActions();
             }
-
-            if (item == null)
-                return;
 
             if (listApplications.SelectedItems.Count != 1 || !item.Selected)
             {
@@ -553,18 +698,23 @@ namespace vibrance.GUI.common
             if (imageList != null && e.Item.ImageIndex >= 0 && e.Item.ImageIndex < imageList.Images.Count)
                 imageList.Draw(e.Graphics, row.Left + 11, row.Top + (row.Height - iconSize) / 2, iconSize, iconSize, e.Item.ImageIndex);
 
+            // Profiles whose executable is missing use the muted color set in UpdateMissingExecutableHints.
             var textBounds = new Rectangle(row.Left + 47, row.Top, Math.Max(0, row.Width - 55), row.Height);
-            TextRenderer.DrawText(e.Graphics, e.Item.Text, listApplications.Font, textBounds, TextColor,
+            TextRenderer.DrawText(e.Graphics, e.Item.Text, listApplications.Font, textBounds, e.Item.ForeColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             if (listApplications.Focused && e.Item.Focused)
                 ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(row, -4, -1), TextColor, ButtonColor);
         }
 
+        private ApplicationSetting FindSavedProfile(string path)
+        {
+            return _applicationSettings.FirstOrDefault(profile => ApplicationSetting.SamePath(profile.FileName, path));
+        }
+
         private void LoadProfileEditor()
         {
-            var setting = _applicationSettings.FirstOrDefault(profile => profile.FileName == (string)_editingProfile.Tag);
-            UpdateProfileEditorTitle();
+            var setting = FindSavedProfile((string)_editingProfile.Tag);
             int level = setting?.IngameLevel ?? _defaultIngameValue;
             profileVibranceSlider.Value = Math.Max(_minTrackBarValue, Math.Min(_maxTrackBarValue, level));
             ShowVibranceValue(profileVibranceValue, profileVibranceSlider);
@@ -583,6 +733,7 @@ namespace vibrance.GUI.common
             profileChangeResolution.Enabled = _profileResolutionModes.Count > 0;
             profileChangeResolution.Checked = profileChangeResolution.Enabled && (setting?.IsResolutionChangeNeeded ?? false);
             RefreshProfileResolutionFilters(0, 0);
+            UpdateProfileDirtyState();
         }
 
         private void RefreshProfileResolutionFilters(int refreshRateIndex, int scalingIndex)
@@ -633,22 +784,28 @@ namespace vibrance.GUI.common
             if (profileResolution.SelectedItem is ResolutionModeWrapper resolution)
                 _selectedProfileResolution = resolution;
             UpdateProfileResolutionControls();
+            UpdateProfileDirtyState();
         }
 
         private void UpdateProfileEditorTitle()
         {
             if (_editingProfile != null)
-                profileEditorTitle.Text = string.Format(UiLanguage.Translate("Settings for “{0}”"), _editingProfile.Text);
+            {
+                string title = string.Format(UiLanguage.Translate("Settings for “{0}”"), _editingProfile.Text);
+                profileEditorTitle.Text = IsProfileEditorDirty() ? title + "  •" : title;
+            }
         }
 
         private void profileVibranceSlider_ValueChanged(object sender, EventArgs e)
         {
             ShowVibranceValue(profileVibranceValue, profileVibranceSlider);
+            UpdateProfileDirtyState();
         }
 
         private void profileChangeResolution_CheckedChanged(object sender, EventArgs e)
         {
             UpdateProfileResolutionControls();
+            UpdateProfileDirtyState();
         }
 
         private void UpdateProfileResolutionControls()
@@ -667,24 +824,79 @@ namespace vibrance.GUI.common
             profileResolutionHint.Text = UiLanguage.Translate(hint);
         }
 
+        /// <summary>True when the editor shows values that differ from the saved profile, or the game was never saved.</summary>
+        private bool IsProfileEditorDirty()
+        {
+            if (_editingProfile == null)
+                return false;
+
+            var saved = FindSavedProfile((string)_editingProfile.Tag);
+            if (saved == null)
+                return true;
+
+            return saved.IngameLevel != profileVibranceSlider.Value ||
+                saved.IsResolutionChangeNeeded != profileChangeResolution.Checked ||
+                (profileChangeResolution.Checked && !Equals(saved.ResolutionSettings, _selectedProfileResolution));
+        }
+
+        private void UpdateProfileDirtyState()
+        {
+            if (saveProfileButton == null)
+                return;
+
+            saveProfileButton.Enabled = IsProfileEditorDirty();
+            UpdateProfileEditorTitle();
+        }
+
+        /// <summary>Asks whether to save the profile being edited before the editor shows another one.</summary>
+        private void ConfirmPendingProfileChanges()
+        {
+            if (_confirmingProfileChanges || _editingProfile == null || _editingProfile.ListView == null || !listApplications.Enabled)
+                return;
+
+            _confirmingProfileChanges = true;
+            try
+            {
+                CommitVibranceInput(profileVibranceValue, profileVibranceSlider);
+                if (!IsProfileEditorDirty())
+                    return;
+
+                var answer = MessageBox.Show(this,
+                    string.Format(UiLanguage.Translate("Save the changes to “{0}”?"), _editingProfile.Text),
+                    AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (answer == DialogResult.Yes)
+                    SaveEditingProfile();
+            }
+            finally
+            {
+                _confirmingProfileChanges = false;
+            }
+        }
+
         private void saveProfile_Click(object sender, EventArgs e)
         {
             CommitVibranceInput(profileVibranceValue, profileVibranceSlider);
+            SaveEditingProfile();
+        }
+
+        private void SaveEditingProfile()
+        {
             string path = (string)_editingProfile.Tag;
             var setting = new ApplicationSetting(_editingProfile.Text, path, profileVibranceSlider.Value,
                 _selectedProfileResolution, profileChangeResolution.Checked);
-            int index = _applicationSettings.FindIndex(profile => profile.FileName == path);
+            int index = _applicationSettings.FindIndex(profile => ApplicationSetting.SamePath(profile.FileName, path));
             if (index < 0)
                 _applicationSettings.Add(setting);
             else
                 _applicationSettings[index] = setting;
 
             ForceSaveVibranceSettings();
+            UpdateProfileDirtyState();
         }
 
         private void cancelProfile_Click(object sender, EventArgs e)
         {
-            if (_applicationSettings.Any(profile => profile.FileName == (string)_editingProfile.Tag))
+            if (FindSavedProfile((string)_editingProfile.Tag) != null)
                 LoadProfileEditor();
             else
                 removeApplicationListItem(_editingProfile);
@@ -695,7 +907,7 @@ namespace vibrance.GUI.common
             foreach (ListViewItem eachItem in listApplications.SelectedItems.Cast<ListViewItem>().ToArray())
             {
                 removeApplicationListItem(eachItem);
-                _applicationSettings.Remove(_applicationSettings.FirstOrDefault(x => x.FileName.Equals(eachItem.Tag.ToString())));
+                _applicationSettings.RemoveAll(x => ApplicationSetting.SamePath(x.FileName, eachItem.Tag as string));
             }
 
             ForceSaveVibranceSettings();
@@ -729,6 +941,7 @@ namespace vibrance.GUI.common
             var item = listApplications.Enabled && selected == 1 ? listApplications.SelectedItems[0] : null;
             if (_editingProfile != item)
             {
+                ConfirmPendingProfileChanges();
                 _editingProfile = item;
                 if (item != null)
                     LoadProfileEditor();
@@ -741,6 +954,67 @@ namespace vibrance.GUI.common
         {
             ProcessExplorer ex = new ProcessExplorer(this);
             ex.Show(this);
+        }
+
+        /// <summary>Reads the display modes of every monitor. Only 32-bit modes are offered in the profile editor.</summary>
+        private void LoadSupportedResolutionModes()
+        {
+            _supportedResolutionModes.Clear();
+            _supportedResolutionList = null;
+            foreach (Screen screen in Screen.AllScreens)
+            {
+                List<ResolutionModeWrapper> availableResolutions = ResolutionHelper.EnumerateSupportedResolutionModes(screen.DeviceName);
+                _supportedResolutionModes[screen.DeviceName] = availableResolutions;
+                if (screen.Primary)
+                {
+                    var trueColorModes = availableResolutions.Where(mode => mode.DmBitsPerPel >= 32).ToList();
+                    _supportedResolutionList = trueColorModes.Count > 0 ? trueColorModes : availableResolutions;
+                }
+            }
+        }
+
+        private void SystemEvents_DisplaySettingsChanged(object sender, EventArgs e)
+        {
+            ScheduleDisplayRefresh();
+        }
+
+        private void SystemEvents_PowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            // Some drivers reset vibrance after sleep, so apply the current profile again on resume.
+            if (e.Mode == PowerModes.Resume)
+                ScheduleDisplayRefresh();
+        }
+
+        private void ScheduleDisplayRefresh()
+        {
+            // Windows raises several events for one change. Wait until they settle.
+            if (_displayRefreshTimer == null)
+            {
+                _displayRefreshTimer = new Timer(components) { Interval = 2000 };
+                _displayRefreshTimer.Tick += (sender, e) =>
+                {
+                    _displayRefreshTimer.Stop();
+                    RefreshDisplays();
+                };
+            }
+            _displayRefreshTimer.Stop();
+            _displayRefreshTimer.Start();
+        }
+
+        private void RefreshDisplays()
+        {
+            if (_v == null || !_v.GetVibranceInfo().isInitialized)
+                return;
+
+            try
+            {
+                LoadSupportedResolutionModes();
+                _v.RefreshDisplays();
+            }
+            catch (Exception ex)
+            {
+                Log(ex);
+            }
         }
     }
 }
