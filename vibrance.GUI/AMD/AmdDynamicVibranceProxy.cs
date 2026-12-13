@@ -16,7 +16,6 @@ namespace vibrance.GUI.AMD
         private VibranceInfo _vibranceInfo;
         private WinEventHook _hook;
         private string _gameDisplay;
-        private bool _gameChangedAllDisplays;
 
         public AmdDynamicVibranceProxy(IAmdAdapter amdAdapter, List<ApplicationSetting> applicationSettings, Dictionary<string, List<ResolutionModeWrapper>> supportedResolutionModes)
         {
@@ -150,37 +149,44 @@ namespace vibrance.GUI.AMD
             if (!_vibranceEnabled)
                 return;
 
-            if (_vibranceInfo.affectPrimaryMonitorOnly)
-            {
-                if (_gameChangedAllDisplays || (_gameDisplay != null && _gameDisplay != screen.DeviceName))
-                    ApplyDesktopVibrance();
-                _amdAdapter.SetSaturationOnDisplay(profile.IngameLevel, screen.DeviceName);
-                _gameDisplay = screen.DeviceName;
-            }
-            else
-            {
-                _amdAdapter.SetSaturationOnAllDisplays(profile.IngameLevel);
-                _gameChangedAllDisplays = true;
-            }
+            // The game level only goes to the monitor that shows the game.
+            if (_gameDisplay != null && !SameDisplay(_gameDisplay, screen.DeviceName))
+                _amdAdapter.SetSaturationOnDisplay(DesktopLevelFor(_gameDisplay, _vibranceInfo.userVibranceSettingDefault), _gameDisplay);
+            _amdAdapter.SetSaturationOnDisplay(profile.IngameLevel, screen.DeviceName);
+            _gameDisplay = screen.DeviceName;
         }
 
         private void ApplyDesktopVibrance()
         {
             int level = _vibranceEnabled ? _vibranceInfo.userVibranceSettingDefault : NeutralSaturation;
-            if (!_vibranceInfo.affectPrimaryMonitorOnly || _gameChangedAllDisplays)
-            {
-                _amdAdapter.SetSaturationOnAllDisplays(level);
-            }
-            else
+            if (_vibranceInfo.affectPrimaryMonitorOnly)
             {
                 string primary = Screen.PrimaryScreen?.DeviceName;
                 if (primary != null)
                     _amdAdapter.SetSaturationOnDisplay(level, primary);
-                if (_gameDisplay != null && _gameDisplay != primary)
-                    _amdAdapter.SetSaturationOnDisplay(level, _gameDisplay);
+                if (_gameDisplay != null && !SameDisplay(_gameDisplay, primary))
+                    _amdAdapter.SetSaturationOnDisplay(NeutralSaturation, _gameDisplay);
+            }
+            else
+            {
+                _amdAdapter.SetSaturationOnAllDisplays(level);
             }
             _gameDisplay = null;
-            _gameChangedAllDisplays = false;
+        }
+
+        /// <summary>
+        /// With "primary monitor only", the other monitors go back to neutral instead of the desktop level.
+        /// </summary>
+        private int DesktopLevelFor(string display, int desktopLevel)
+        {
+            return _vibranceInfo.affectPrimaryMonitorOnly && !SameDisplay(display, Screen.PrimaryScreen?.DeviceName)
+                ? NeutralSaturation
+                : desktopLevel;
+        }
+
+        private static bool SameDisplay(string a, string b)
+        {
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
     }
 }
