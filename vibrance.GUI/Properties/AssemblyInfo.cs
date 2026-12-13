@@ -18,6 +18,6 @@ using System.Runtime.InteropServices;
 [assembly: InternalsVisibleTo("vibrance.GUI.Tests")]
 
 // Raise these three values before each release so the exe shows which version it is.
-[assembly: AssemblyVersion("2.5.0.0")]
-[assembly: AssemblyFileVersion("2.5.0.0")]
-[assembly: AssemblyInformationalVersion("2.5.0")]
+[assembly: AssemblyVersion("2.6.0.0")]
+[assembly: AssemblyFileVersion("2.6.0.0")]
+[assembly: AssemblyInformationalVersion("2.6.0")]
