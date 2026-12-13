@@ -21,7 +21,7 @@ namespace vibrance.GUI.AMD.vendor.utils
         }
 
         /// <summary>
-        /// Extracts an embedded native library to the settings folder and loads it by its full path.
+        /// Extracts an embedded native library to the settings folder and loads it from there.
         /// The file is only rewritten when its contents differ, and a failed load throws with the Win32 error.
         /// </summary>
         public static string LoadUnmanagedLibraryFromResource(Assembly assembly,
@@ -45,10 +45,11 @@ namespace vibrance.GUI.AMD.vendor.utils
             if (!HasSameContents(libraryPath, data))
                 File.WriteAllBytes(libraryPath, data);
 
-            // Loading by full path avoids picking up a file with the same name from another folder.
+            // The settings folder goes first in the DLL search order, so the extracted copy is the one loaded.
             // Later DllImport calls by name bind to this already loaded module.
-            if (NativeMethods.LoadLibrary(libraryPath) == IntPtr.Zero)
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not load " + libraryPath);
+            NativeMethods.SetDllDirectory(GetVibrance_GUI_AppDataPath());
+            if (NativeMethods.LoadLibrary(libraryName) == IntPtr.Zero)
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not load " + libraryName);
 
             return libraryPath;
         }
