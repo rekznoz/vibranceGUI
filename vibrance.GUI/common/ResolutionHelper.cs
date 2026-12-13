@@ -3,28 +3,22 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Windows.Forms;
 
 namespace vibrance.GUI.common
 {
     class ResolutionHelper
     {
         private const int EnumCurrentSettings = -1;
+        private const uint DmBitsPerPel = 0x00040000;
+        private const uint DmPelsWidth = 0x00080000;
+        private const uint DmPelsHeight = 0x00100000;
+        private const uint DmDisplayFrequency = 0x00400000;
+        private const uint DmDisplayFixedOutput = 0x20000000;
         private static readonly Dictionary<string, ResolutionModeWrapper> OriginalProfileModes =
             new Dictionary<string, ResolutionModeWrapper>(StringComparer.OrdinalIgnoreCase);
 
         [DllImport("user32.dll")]
         public static extern bool EnumDisplaySettings(string deviceName, int modeNum, ref Devmode devMode);
-
-
-        [DllImport("User32.dll")]
-        [return: MarshalAs(UnmanagedType.I4)]
-        private static extern int ChangeDisplaySettings(
-            [In, Out]
-            ref Devmode lpDevMode,
-            [param: MarshalAs(UnmanagedType.U4)]
-            uint dwflags);
 
         [DllImport("user32.dll")]
         private static extern DispChange ChangeDisplaySettingsEx(
@@ -40,64 +34,34 @@ namespace vibrance.GUI.common
             mode.dmSize = (ushort)Marshal.SizeOf(mode);
             mode.dmDriverExtra = 0;
 
-            if (EnumDisplaySettings(lpszDeviceName, EnumCurrentSettings, ref mode) == true)
-            {
-                return true;
-            }
-
-            return false;
+            return EnumDisplaySettings(lpszDeviceName, EnumCurrentSettings, ref mode);
         }
 
-        public static List<ResolutionModeWrapper> EnumerateSupportedResolutionModes()
-        {
-            return EnumerateSupportedResolutionModes(null);
-        }
-
+        /// <summary>Lists each mode the display supports once. Drivers often report the same mode several times.</summary>
         public static List<ResolutionModeWrapper> EnumerateSupportedResolutionModes(string deviceName)
         {
             List<ResolutionModeWrapper> resolutionList = new List<ResolutionModeWrapper>();
+            var seen = new HashSet<ResolutionModeWrapper>();
             Devmode mode = new Devmode();
             mode.dmSize = (ushort)Marshal.SizeOf(mode);
 
             int index = 0;
-            while (EnumDisplaySettings(deviceName, index++, ref mode) == true)
+            while (EnumDisplaySettings(deviceName, index++, ref mode))
             {
-                resolutionList.Add(new ResolutionModeWrapper(mode));
+                var wrapper = new ResolutionModeWrapper(mode);
+                if (seen.Add(wrapper))
+                    resolutionList.Add(wrapper);
             }
 
             return resolutionList;
         }
 
-        public static bool ChangeResolution(ResolutionModeWrapper resolutionMode)
-        {
-            Devmode mode = new Devmode();
-            if (GetCurrentResolutionSettings(out mode, null))
-            {
-                mode.dmPelsWidth = resolutionMode.DmPelsWidth;
-                mode.dmPelsHeight = resolutionMode.DmPelsHeight;
-                mode.dmBitsPerPel = resolutionMode.DmBitsPerPel;
-                mode.dmDisplayFrequency = resolutionMode.DmDisplayFrequency;
-                mode.dmDisplayFixedOutput = resolutionMode.DmDisplayFixedOutput;
-
-                DispChange returnValue = (DispChange)ChangeDisplaySettings(ref mode, 0);
-                if (DispChange.DispChangeSuccessful == returnValue)
-                {
-                    return true;
-                }
-                else
-                {
-                    MessageBox.Show(string.Format(UiLanguage.Translate("Changing the resolution failed: {0}"), returnValue));
-                }
-            }
-            return false;
-        }
-
         public static void ApplyProfileResolution(string deviceName, ResolutionModeWrapper resolutionMode,
             Dictionary<string, List<ResolutionModeWrapper>> supportedModes)
         {
-            List<ResolutionModeWrapper> deviceModes;
-            if (resolutionMode == null || !supportedModes.TryGetValue(deviceName, out deviceModes) ||
-                !deviceModes.Contains(resolutionMode))
+            List<ResolutionModeWrapper> deviceModes = null;
+            if (resolutionMode == null || deviceName == null || supportedModes == null ||
+                !supportedModes.TryGetValue(deviceName, out deviceModes) || !deviceModes.Contains(resolutionMode))
             {
                 RestoreProfileResolutions();
                 return;
@@ -121,11 +85,15 @@ namespace vibrance.GUI.common
                     continue;
 
                 Devmode currentMode;
-                if (TryGetCurrentMode(entry.Key, out currentMode) &&
-                    (entry.Value.Equals(currentMode) || TryApplyResolution(entry.Key, entry.Value, currentMode)))
+                if (!TryGetCurrentMode(entry.Key, out currentMode))
                 {
+                    // The monitor was disconnected, so there is nothing left to restore on it.
                     OriginalProfileModes.Remove(entry.Key);
+                    continue;
                 }
+
+                if (entry.Value.Equals(currentMode) || TryApplyResolution(entry.Key, entry.Value, currentMode))
+                    OriginalProfileModes.Remove(entry.Key);
             }
         }
 
@@ -145,9 +113,19 @@ namespace vibrance.GUI.common
             mode.dmBitsPerPel = resolutionMode.DmBitsPerPel;
             mode.dmDisplayFrequency = resolutionMode.DmDisplayFrequency;
             mode.dmDisplayFixedOutput = resolutionMode.DmDisplayFixedOutput;
+            // Windows only reads the fields named in dmFields.
+            mode.dmFields |= DmPelsWidth | DmPelsHeight | DmBitsPerPel | DmDisplayFrequency | DmDisplayFixedOutput;
 
             DispChange result = ChangeDisplaySettingsEx(deviceName, ref mode, IntPtr.Zero,
                 ChangeDisplaySettingsFlags.CdsNone, IntPtr.Zero);
+            if (result != DispChange.DispChangeSuccessful)
+            {
+                // Some drivers reject an explicit scaling mode. Retry with the driver's scaling.
+                mode.dmFields &= ~DmDisplayFixedOutput;
+                result = ChangeDisplaySettingsEx(deviceName, ref mode, IntPtr.Zero,
+                    ChangeDisplaySettingsFlags.CdsNone, IntPtr.Zero);
+            }
+
             if (result == DispChange.DispChangeSuccessful)
                 return true;
 
