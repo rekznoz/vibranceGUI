@@ -89,13 +89,14 @@ namespace vibrance.GUI.common
                 MultiSelect = false,
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect,
                 ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
-                ColumnHeadersHeight = 33,
+                ColumnHeadersHeight = VibranceGUI.ScaleLogical(33),
                 ScrollBars = ScrollBars.Vertical,
                 ShowCellToolTips = true,
                 BorderStyle = BorderStyle.None,
                 CellBorderStyle = DataGridViewCellBorderStyle.None
             };
-            processGrid.RowTemplate.Height = 35;
+            // The grid does not scale its rows and columns with the DPI by itself.
+            processGrid.RowTemplate.Height = VibranceGUI.ScaleLogical(35);
             processGrid.StateCommon.Background.Color1 = InsetColor;
             processGrid.StateCommon.DataCell.Back.Color1 = InsetColor;
             processGrid.StateCommon.DataCell.Back.Color2 = InsetColor;
@@ -114,15 +115,15 @@ namespace vibrance.GUI.common
             var programs = new DataGridViewTextBoxColumn
             {
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                Width = 198,
-                MinimumWidth = 116,
+                Width = VibranceGUI.ScaleLogical(198),
+                MinimumWidth = VibranceGUI.ScaleLogical(116),
                 SortMode = DataGridViewColumnSortMode.NotSortable
             };
-            programs.DefaultCellStyle.Padding = new Padding(29, 0, 0, 0);
+            programs.DefaultCellStyle.Padding = new Padding(VibranceGUI.ScaleLogical(29), 0, 0, 0);
             var paths = new DataGridViewTextBoxColumn
             {
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-                MinimumWidth = 180,
+                MinimumWidth = VibranceGUI.ScaleLogical(180),
                 SortMode = DataGridViewColumnSortMode.NotSortable
             };
             processGrid.Columns.AddRange(programs, paths);
