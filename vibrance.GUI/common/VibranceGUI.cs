@@ -26,6 +26,17 @@ namespace vibrance.GUI.common
         private const string SaveError = "Your settings could not be saved. Check that the settings folder is writable.";
         private const string ProfilesUnreadableError = "Your game profiles could not be read.";
         private const string ProfilesBackupError = "Your game profiles could not be read. A copy of the file was saved as {0}.";
+        private const string NewVersionButton = "New version";
+        private const string NewVersionBalloon = "vibranceGUI {0} is available. Click here to open the download page.";
+        private const string HotkeyInUse = "That shortcut is already used by another program.";
+        private const string NoHotkey = "None";
+        private const string ProfilesFileFilter = "vibranceGUI profiles";
+        private const string NoProfilesToExport = "There are no game profiles to export.";
+        private const string ProfilesExported = "The profiles were exported to {0}.";
+        private const string ProfilesExportError = "The profiles could not be exported.";
+        private const string ProfilesImportInvalid = "The file does not contain vibranceGUI game profiles.";
+        private const string ProfilesImportConfirm = "Import {0} profiles? {1} are new and {2} will replace the profile for the same executable.";
+        private const string ProfilesImported = "{0} profiles imported.";
         private const string MissingExecutableHint = "Executable not found. The profile still applies to processes with this name.";
         private const string TrayHint = "vibranceGUI is still running in the notification area.";
         private const string DriverInitFailed = "The graphics driver could not be initialized. Press OK to open the support page.";
@@ -45,6 +56,9 @@ namespace vibrance.GUI.common
         private bool _systemEventsSubscribed;
         private Timer _displayRefreshTimer;
         private List<ApplicationSetting> _applicationSettings;
+        private Keys _toggleHotkey = Keys.None;
+        private Version _newerVersion;
+        private bool _updateBalloonShown;
         private readonly Dictionary<string, List<ResolutionModeWrapper>> _supportedResolutionModes =
             new Dictionary<string, List<ResolutionModeWrapper>>(StringComparer.OrdinalIgnoreCase);
         private List<ResolutionModeWrapper> _supportedResolutionList;
@@ -110,12 +124,128 @@ namespace vibrance.GUI.common
             base.OnHandleCreated(e);
             ApplyDarkCaption(Handle);
 
+            // A new handle needs the shortcut registered again.
+            if (_toggleHotkey != Keys.None && !ToggleHotkey.Register(Handle, _toggleHotkey))
+                Log(new Exception("Could not register the on/off shortcut " + ToggleHotkey.Format(_toggleHotkey)));
+
             // The handle can be created again later, for example when ShowInTaskbar changes. Start only once.
             if (!_startupScheduled)
             {
                 _startupScheduled = true;
                 BeginInvoke((MethodInvoker)StartVibrance);
             }
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            if (_toggleHotkey != Keys.None)
+                ToggleHotkey.Unregister(Handle);
+            base.OnHandleDestroyed(e);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == ToggleHotkey.WmHotkey && m.WParam.ToInt32() == ToggleHotkey.Id)
+            {
+                ToggleVibrance();
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        private void hotkeyBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+
+            Keys keys = e.KeyData;
+            if (keys == Keys.Back || keys == Keys.Delete || keys == Keys.Escape)
+            {
+                SetToggleHotkey(Keys.None);
+                return;
+            }
+            if (keys == Keys.Tab || keys == (Keys.Tab | Keys.Shift))
+            {
+                SelectNextControl(hotkeyBox, keys == Keys.Tab, true, true, true);
+                return;
+            }
+            if (ToggleHotkey.IsValid(keys))
+                SetToggleHotkey(keys);
+        }
+
+        private void SetToggleHotkey(Keys keys)
+        {
+            if (keys == _toggleHotkey)
+                return;
+
+            if (_toggleHotkey != Keys.None)
+                ToggleHotkey.Unregister(Handle);
+
+            if (keys != Keys.None && !ToggleHotkey.Register(Handle, keys))
+            {
+                // Put the previous shortcut back.
+                if (_toggleHotkey != Keys.None)
+                    ToggleHotkey.Register(Handle, _toggleHotkey);
+                MessageBox.Show(this, UiLanguage.Translate(HotkeyInUse), AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            _toggleHotkey = keys;
+            ShowToggleHotkey();
+            if (!new SettingsController().SaveToggleHotkey(keys))
+                ShowSaveError();
+        }
+
+        /// <summary>
+        /// Looks for a newer release at most once a day. Set checkForUpdates=false in vibranceGUI.ini to turn it off.
+        /// </summary>
+        private async void CheckForUpdatesOncePerDay()
+        {
+            var settingsController = new SettingsController();
+            if (!bool.TryParse(settingsController.ReadSetting(SettingsController.SzKeyNameCheckForUpdates, "true"), out bool enabled) || !enabled)
+                return;
+            if (settingsController.ReadSetting(SettingsController.SzKeyNameLastUpdateCheck, "") == UpdateChecker.Today)
+                return;
+
+            Version newer;
+            try
+            {
+                newer = await UpdateChecker.FindNewerVersionAsync();
+            }
+            catch (Exception ex)
+            {
+                // An update check must never take the app down.
+                Log(ex);
+                return;
+            }
+            settingsController.SetVibranceSetting(SettingsController.SzKeyNameLastUpdateCheck, UpdateChecker.Today);
+            if (newer == null || IsDisposed)
+                return;
+
+            _newerVersion = newer;
+            ShowUpdatesButtonText();
+            updatesButton.StateCommon.Content.ShortText.Color1 = AccentColor;
+            updatesButton.StateCommon.Content.ShortText.Color2 = AccentColor;
+            _updateBalloonShown = true;
+            notifyIcon.BalloonTipText = string.Format(UiLanguage.Translate(NewVersionBalloon), newer);
+            notifyIcon.ShowBalloonTip(5000);
+        }
+
+        private void ShowUpdatesButtonText()
+        {
+            updatesButton.Text = UiLanguage.Translate(_newerVersion == null ? "Updates" : NewVersionButton);
+        }
+
+        private void notifyIcon_BalloonTipClicked(object sender, EventArgs e)
+        {
+            if (_updateBalloonShown)
+                OpenLink(UpdateChecker.ReleasesPage);
+            _updateBalloonShown = false;
+        }
+
+        private void ShowToggleHotkey()
+        {
+            hotkeyBox.Text = _toggleHotkey == Keys.None ? UiLanguage.Translate(NoHotkey) : ToggleHotkey.Format(_toggleHotkey);
         }
 
         internal static void ApplyDarkCaption(IntPtr handle)
@@ -150,6 +280,7 @@ namespace vibrance.GUI.common
             if (settingsController.ReadFlag(SettingsController.SzKeyNameTrayHintShown))
                 return;
 
+            _updateBalloonShown = false;
             notifyIcon.BalloonTipText = UiLanguage.Translate(TrayHint);
             notifyIcon.ShowBalloonTip(3000);
             settingsController.SetVibranceSetting(SettingsController.SzKeyNameTrayHintShown, bool.TrueString);
@@ -179,6 +310,17 @@ namespace vibrance.GUI.common
                 SystemEvents.DisplaySettingsChanged += SystemEvents_DisplaySettingsChanged;
                 SystemEvents.PowerModeChanged += SystemEvents_PowerModeChanged;
                 _systemEventsSubscribed = true;
+
+                Keys savedHotkey = new SettingsController().ReadToggleHotkey();
+                if (savedHotkey != Keys.None)
+                {
+                    if (ToggleHotkey.Register(Handle, savedHotkey))
+                        _toggleHotkey = savedHotkey;
+                    else
+                        Log(new Exception("Could not register the on/off shortcut " + ToggleHotkey.Format(savedHotkey)));
+                }
+                ShowToggleHotkey();
+                CheckForUpdatesOncePerDay();
             }
             catch (Exception ex)
             {
@@ -334,6 +476,7 @@ namespace vibrance.GUI.common
             trayToggleItem.Text = statusButton.Text;
             UpdateProfileEditorTitle();
             UpdateMissingExecutableHints();
+            ShowToggleHotkey();
             if (_editingProfile != null)
                 RefreshProfileResolutionFilters(profileRefreshRateFilter.SelectedIndex, profileScalingFilter.SelectedIndex);
 
@@ -416,6 +559,7 @@ namespace vibrance.GUI.common
                     : "Unregistering from Autostart failed!");
             }
 
+            _updateBalloonShown = false;
             notifyIcon.ShowBalloonTip(250);
         }
 
@@ -429,6 +573,8 @@ namespace vibrance.GUI.common
             this.buttonAddProgram.Enabled = flag;
             this.buttonProcessExplorer.Enabled = flag;
             this.listApplications.Enabled = flag;
+            this.profilesMenuButton.Enabled = flag;
+            this.hotkeyBox.Enabled = flag;
             UpdateProfileActions();
         }
 
@@ -444,6 +590,8 @@ namespace vibrance.GUI.common
                     _systemEventsSubscribed = false;
                 }
                 _displayRefreshTimer?.Stop();
+                if (_toggleHotkey != Keys.None && IsHandleCreated)
+                    ToggleHotkey.Unregister(Handle);
 
                 SetStatusAvailable(false);
                 SetStatusText("Closing...", WarningColor);
@@ -528,14 +676,7 @@ namespace vibrance.GUI.common
                 // Profiles stay even when their executable is missing, for example on a disconnected drive:
                 // detection uses the process name, so they still work, and the next save keeps them.
                 foreach (ApplicationSetting application in _applicationSettings)
-                {
-                    using (Icon icon = GetProgramIcon(application.FileName))
-                        this.listApplications.LargeImageList.Images.Add(icon);
-                    ListViewItem lvi = new ListViewItem(application.Name);
-                    lvi.ImageIndex = this.listApplications.Items.Count;
-                    lvi.Tag = application.FileName;
-                    this.listApplications.Items.Add(lvi);
-                }
+                    AddProfileListItem(application);
             }
             finally
             {
@@ -552,6 +693,120 @@ namespace vibrance.GUI.common
                     : string.Format(UiLanguage.Translate(ProfilesBackupError), settingsController.ProfilesBackupPath);
                 MessageBox.Show(this, message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+        }
+
+        private ListViewItem AddProfileListItem(ApplicationSetting application)
+        {
+            using (Icon icon = GetProgramIcon(application.FileName))
+                this.listApplications.LargeImageList.Images.Add(icon);
+            var item = new ListViewItem(application.Name)
+            {
+                ImageIndex = this.listApplications.Items.Count,
+                Tag = application.FileName
+            };
+            this.listApplications.Items.Add(item);
+            return item;
+        }
+
+        private void exportProfiles_Click(object sender, EventArgs e)
+        {
+            ConfirmPendingProfileChanges();
+            if (_applicationSettings.Count == 0)
+            {
+                MessageBox.Show(this, UiLanguage.Translate(NoProfilesToExport), AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using (var dialog = new SaveFileDialog
+            {
+                Filter = UiLanguage.Translate(ProfilesFileFilter) + " (*.xml)|*.xml",
+                FileName = "vibranceGUI-profiles.xml",
+                OverwritePrompt = true
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                    return;
+
+                try
+                {
+                    SettingsController.ExportProfiles(dialog.FileName, _applicationSettings);
+                    MessageBox.Show(this, string.Format(UiLanguage.Translate(ProfilesExported), dialog.FileName), AppName,
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+                {
+                    Log(ex);
+                    MessageBox.Show(this, UiLanguage.Translate(ProfilesExportError), AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+        }
+
+        private void importProfiles_Click(object sender, EventArgs e)
+        {
+            ConfirmPendingProfileChanges();
+            List<ApplicationSetting> imported;
+            using (var dialog = new OpenFileDialog
+            {
+                Filter = UiLanguage.Translate(ProfilesFileFilter) + " (*.xml)|*.xml",
+                CheckFileExists = true
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                    return;
+
+                imported = SettingsController.ImportProfiles(dialog.FileName, _v.GraphicsAdapter);
+            }
+
+            if (imported == null || imported.Count == 0)
+            {
+                MessageBox.Show(this, UiLanguage.Translate(ProfilesImportInvalid), AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            int replaced = imported.Count(profile => FindSavedProfile(profile.FileName) != null);
+            var answer = MessageBox.Show(this,
+                string.Format(UiLanguage.Translate(ProfilesImportConfirm), imported.Count, imported.Count - replaced, replaced),
+                AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes)
+                return;
+
+            // The proxy holds the same list, so it is changed in place.
+            foreach (ApplicationSetting profile in imported)
+            {
+                int index = _applicationSettings.FindIndex(saved => ApplicationSetting.SamePath(saved.FileName, profile.FileName));
+                if (index < 0)
+                    _applicationSettings.Add(profile);
+                else
+                    _applicationSettings[index] = profile;
+            }
+            ForceSaveVibranceSettings();
+            ReloadProfileList();
+            _v.SetApplicationSettings(_applicationSettings);
+
+            MessageBox.Show(this, string.Format(UiLanguage.Translate(ProfilesImported), imported.Count), AppName,
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        /// <summary>Rebuilds the list from the saved profiles, for example after an import.</summary>
+        private void ReloadProfileList()
+        {
+            InitializeApplicationList();
+            listApplications.BeginUpdate();
+            try
+            {
+                // Clearing the selection first closes the editor without asking again.
+                listApplications.SelectedIndices.Clear();
+                listApplications.Items.Clear();
+                listApplications.LargeImageList.Images.Clear();
+                foreach (ApplicationSetting application in _applicationSettings)
+                    AddProfileListItem(application);
+            }
+            finally
+            {
+                listApplications.EndUpdate();
+            }
+            UpdateMissingExecutableHints();
+            UpdateProfileActions();
         }
 
         /// <summary>Returns the executable's icon, or the generic application icon when it cannot be read.</summary>
