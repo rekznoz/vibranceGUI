@@ -48,12 +48,7 @@ namespace vibrance.GUI.common
 
                 using (var response = (HttpWebResponse)request.GetResponse())
                 using (var reader = new StreamReader(response.GetResponseStream()))
-                {
-                    Match match = TagName.Match(reader.ReadToEnd());
-                    return match.Success && Version.TryParse(match.Groups["version"].Value, out Version version)
-                        ? Normalize(version)
-                        : null;
-                }
+                    return ParseReleaseVersion(reader.ReadToEnd());
             }
             catch (Exception ex) when (ex is WebException || ex is IOException || ex is NotSupportedException)
             {
@@ -63,8 +58,17 @@ namespace vibrance.GUI.common
             }
         }
 
+        /// <summary>Reads the version from the tag_name of a GitHub release, for example "v2.6.0".</summary>
+        internal static Version ParseReleaseVersion(string releaseJson)
+        {
+            Match match = TagName.Match(releaseJson ?? "");
+            return match.Success && Version.TryParse(match.Groups["version"].Value, out Version version)
+                ? Normalize(version)
+                : null;
+        }
+
         /// <summary>2.5 and 2.5.0.0 both become 2.5.0, so they compare as equal.</summary>
-        private static Version Normalize(Version version)
+        internal static Version Normalize(Version version)
         {
             return new Version(version.Major, version.Minor, Math.Max(0, version.Build));
         }
