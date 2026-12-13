@@ -1,10 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Windows.Forms;
 
 namespace vibrance.GUI.common
@@ -123,40 +122,34 @@ namespace vibrance.GUI.common
             ReloadProcesses();
         }
 
-        [DllImport("psapi.dll")]
-        private static extern uint GetModuleFileNameEx(IntPtr process, IntPtr module, StringBuilder path, uint size);
-
         private void backgroundWorker_DoWork(object sender, DoWorkEventArgs e)
         {
-            int ownId;
+            uint ownId;
             using (var ownProcess = Process.GetCurrentProcess())
-                ownId = ownProcess.Id;
+                ownId = (uint)ownProcess.Id;
 
-            foreach (Process process in Process.GetProcesses())
+            // One window enumeration for all processes, then a limited-access query per process.
+            // Unlike Process.Handle, this does not ask for full access, so elevated games are listed too.
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (uint processId in ProcessPathHelper.GetProcessesWithMainWindow())
             {
-                using (process)
+                if (processId == ownId)
+                    continue;
+
+                string executable = ProcessPathHelper.TryGetImagePath(processId);
+                if (executable == null || !paths.Add(executable) || !File.Exists(executable))
+                    continue;
+
+                Icon icon = null;
+                try
                 {
-                    try
-                    {
-                        if (process.Id == ownId || process.MainWindowHandle == IntPtr.Zero)
-                            continue;
-
-                        var path = new StringBuilder(1024);
-                        if (GetModuleFileNameEx(process.Handle, IntPtr.Zero, path, (uint)path.Capacity) == 0)
-                            continue;
-
-                        string executable = path.ToString();
-                        if (File.Exists(executable))
-                        {
-                            var icon = Icon.ExtractAssociatedIcon(executable);
-                            backgroundWorker.ReportProgress(0, new ProcessExplorerEntry(executable, icon, process));
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        VibranceGUI.Log(ex);
-                    }
+                    icon = Icon.ExtractAssociatedIcon(executable);
                 }
+                catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // The row is still useful without an icon.
+                }
+                backgroundWorker.ReportProgress(0, new ProcessExplorerEntry(executable, icon, Path.GetFileNameWithoutExtension(executable)));
             }
         }
 
