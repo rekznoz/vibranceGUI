@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace vibrance.GUI.common
 {
@@ -13,7 +14,8 @@ namespace vibrance.GUI.common
             { "Starting", new[] { "Iniciando", "A iniciar" } },
             { "●  Active", new[] { "●  Activo", "●  Ativo" } },
             { "●  Inactive", new[] { "●  Inactivo", "●  Inativo" } },
-            { "NVAPI unloaded", new[] { "NVAPI desactivada", "NVAPI desativada" } },
+            { "●  Unavailable", new[] { "●  No disponible", "●  Indisponível" } },
+            { "Open", new[] { "Abrir", "Abrir" } },
             { "Closing...", new[] { "Cerrando…", "A fechar…" } },
             { "Desktop vibrance", new[] { "Saturación del escritorio", "Saturação do ambiente de trabalho" } },
             { "Color level when no game profile is active.", new[] { "Nivel de color sin un perfil de juego activo.", "Nível de cor sem um perfil de jogo ativo." } },
@@ -64,11 +66,16 @@ namespace vibrance.GUI.common
             { "Full path", new[] { "Ruta completa", "Caminho completo" } },
             { "vibranceGUI Error", new[] { "Error de vibranceGUI", "Erro do vibranceGUI" } },
             { "You can run vibranceGUI only once at a time!", new[] { "vibranceGUI ya está en ejecución.", "O vibranceGUI já está em execução." } },
-            { "No supported AMD or NVIDIA graphics adapter with an available driver was detected. Press Yes to open the support profile in your browser.", new[] { "No se detectó una GPU AMD o NVIDIA compatible con un controlador disponible. Pulsa Sí para abrir el perfil de soporte.", "Não foi detetada uma GPU AMD ou NVIDIA compatível com um controlador disponível. Seleciona Sim para abrir o perfil de suporte." } },
+            { "No supported AMD or NVIDIA graphics adapter with an available driver was detected. Press Yes to open the support page in your browser.", new[] { "No se detectó una GPU AMD o NVIDIA compatible con un controlador disponible. Pulsa Sí para abrir la página de soporte.", "Não foi detetada uma GPU AMD ou NVIDIA compatível com um controlador disponível. Seleciona Sim para abrir a página de suporte." } },
             { "Windows reports both an AMD and an NVIDIA graphics adapter with available drivers. This version of vibranceGUI can use only one graphics provider at a time.", new[] { "Windows detectó GPU AMD y NVIDIA con controladores disponibles. Esta versión admite un fabricante a la vez.", "O Windows detetou GPU AMD e NVIDIA com controladores disponíveis. Esta versão suporta um fabricante de cada vez." } },
-            { "The graphics driver could not be initialized. Press OK to open the vibranceGUI guide.", new[] { "No se pudo inicializar el controlador gráfico. Pulsa Aceptar para abrir la guía de vibranceGUI.", "Não foi possível inicializar o controlador gráfico. Seleciona OK para abrir o guia do vibranceGUI." } },
+            { "The graphics driver could not be initialized. Press OK to open the support page.", new[] { "No se pudo inicializar el controlador gráfico. Pulsa Aceptar para abrir la página de soporte.", "Não foi possível inicializar o controlador gráfico. Seleciona OK para abrir a página de suporte." } },
             { "The NVIDIA system type could not be determined.", new[] { "No se pudo determinar el tipo de sistema NVIDIA.", "Não foi possível determinar o tipo de sistema NVIDIA." } },
-            { "Changing the resolution failed: {0}", new[] { "No se pudo cambiar la resolución: {0}", "Não foi possível alterar a resolução: {0}" } },
+            { "An unexpected error occurred. The details were saved to vibranceGUI.log.", new[] { "Se produjo un error inesperado. Los detalles se han guardado en vibranceGUI.log.", "Ocorreu um erro inesperado. Os detalhes foram guardados em vibranceGUI.log." } },
+            { "Your game profiles could not be read.", new[] { "No se pudieron leer tus perfiles de juego.", "Não foi possível ler os perfis de jogo." } },
+            { "Your game profiles could not be read. A copy of the file was saved as {0}.", new[] { "No se pudieron leer tus perfiles de juego. Se guardó una copia del archivo en {0}.", "Não foi possível ler os perfis de jogo. Foi guardada uma cópia do ficheiro em {0}." } },
+            { "Executable not found. The profile still applies to processes with this name.", new[] { "No se encuentra el ejecutable. El perfil se sigue aplicando a los procesos con este nombre.", "Executável não encontrado. O perfil continua a aplicar-se aos processos com este nome." } },
+            { "Save the changes to “{0}”?", new[] { "¿Guardar los cambios de «{0}»?", "Guardar as alterações de «{0}»?" } },
+            { "vibranceGUI is still running in the notification area.", new[] { "vibranceGUI sigue activo en el área de notificación.", "O vibranceGUI continua ativo na área de notificação." } },
             { "Default", new[] { "Predeterminado", "Predefinido" } },
             { "Stretch", new[] { "Estirar", "Esticar" } },
             { "Center", new[] { "Centrar", "Centrar" } },
@@ -80,6 +87,9 @@ namespace vibrance.GUI.common
         internal static void Load()
         {
             string code = new SettingsController().ReadLanguage();
+            // Until the user picks a language, follow the Windows display language when it is supported.
+            if (string.IsNullOrEmpty(code))
+                code = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
             SelectedIndex = Math.Max(0, Array.FindIndex(LanguageCodes, candidate =>
                 string.Equals(code, candidate, StringComparison.OrdinalIgnoreCase)));
         }
