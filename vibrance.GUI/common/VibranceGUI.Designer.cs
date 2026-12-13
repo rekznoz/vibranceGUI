@@ -36,6 +36,9 @@ namespace vibrance.GUI.common
         private KryptonButton buttonProcessExplorer;
         private KryptonButton buttonAddProgram;
         private KryptonButton buttonRemoveProgram;
+        private KryptonButton profilesMenuButton;
+        private KryptonButton updatesButton;
+        private TextBox hotkeyBox;
         private ListView listApplications;
         private Panel profileEditor;
         private KryptonButton saveProfileButton;
@@ -107,6 +110,7 @@ namespace vibrance.GUI.common
         {
             components = new Container();
             var theme = new KryptonManager(components) { GlobalPaletteMode = PaletteMode.Microsoft365BlackDarkMode };
+            var toolTip = new ToolTip(components);
             var resources = new ComponentResourceManager(typeof(VibranceGUI));
             var trayMenu = new ContextMenuStrip(components);
             var openItem = new ToolStripMenuItem();
@@ -127,6 +131,8 @@ namespace vibrance.GUI.common
             notifyIcon.BalloonTipTitle = "vibranceGUI";
             notifyIcon.BalloonTipIcon = ToolTipIcon.Info;
             notifyIcon.MouseClick += notifyIcon_MouseClick;
+            notifyIcon.BalloonTipClicked += notifyIcon_BalloonTipClicked;
+            notifyIcon.BalloonTipClosed += (sender, e) => _updateBalloonShown = false;
             notifyIcon.Visible = true;
 
             settingsSaveTimer = new Timer(components);
@@ -159,9 +165,11 @@ namespace vibrance.GUI.common
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
-            var updates = CreateButton("Updates");
+            var updates = CreateDashboardButton();
+            updatesButton = updates;
+            BindTranslation("Updates", text => ShowUpdatesButtonText());
             updates.Margin = new Padding(0, 0, 8, 0);
-            updates.Click += (sender, e) => OpenLink("https://github.com/rekznoz/vibranceGUI");
+            updates.Click += (sender, e) => OpenLink(UpdateChecker.ReleasesPage);
             var contact = CreateButton("Contact");
             contact.Click += (sender, e) => OpenLink("https://steamcommunity.com/id/rekznoz/");
             header.Controls.Add(updates, 0, 0);
@@ -199,7 +207,29 @@ namespace vibrance.GUI.common
             profiles.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
             profiles.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
             profiles.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            profiles.Controls.Add(CreateLabel("Game profiles", TextColor, 13F, FontStyle.Bold), 0, 0);
+            var profilesHeader = CreateTable(2, 1);
+            profilesHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            profilesHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36));
+            profilesHeader.Controls.Add(CreateLabel("Game profiles", TextColor, 13F, FontStyle.Bold), 0, 0);
+            var profilesMenu = new ContextMenuStrip(components);
+            var exportProfilesItem = new ToolStripMenuItem();
+            BindTranslation("Export profiles…", text => exportProfilesItem.Text = text);
+            exportProfilesItem.Click += exportProfiles_Click;
+            var importProfilesItem = new ToolStripMenuItem();
+            BindTranslation("Import profiles…", text => importProfilesItem.Text = text);
+            importProfilesItem.Click += importProfiles_Click;
+            profilesMenu.Items.AddRange(new ToolStripItem[] { exportProfilesItem, importProfilesItem });
+            profilesMenuButton = CreateDashboardButton();
+            profilesMenuButton.Text = "⋯";
+            profilesMenuButton.Margin = new Padding(0, 0, 0, 2);
+            BindTranslation("Export or import profiles", text =>
+            {
+                profilesMenuButton.AccessibleName = text;
+                toolTip.SetToolTip(profilesMenuButton, text);
+            });
+            profilesMenuButton.Click += (sender, e) => profilesMenu.Show(profilesMenuButton, new Point(0, profilesMenuButton.Height));
+            profilesHeader.Controls.Add(profilesMenuButton, 1, 0);
+            profiles.Controls.Add(profilesHeader, 0, 0);
             profiles.Controls.Add(CreateLabel("Select a game to edit its profile.", MutedColor), 0, 1);
             var profileActions = CreateTable(3, 1);
             profileActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
@@ -326,7 +356,6 @@ namespace vibrance.GUI.common
             checkBoxAutostart.CheckedChanged += checkBoxAutostart_CheckedChanged;
             checkBoxPrimaryMonitorOnly.CheckedChanged += checkBoxPrimaryMonitorOnly_CheckedChanged;
             checkBoxNeverChangeResolutions.CheckedChanged += checkBoxNeverChangeResolutions_CheckedChanged;
-            var toolTip = new ToolTip(components);
             BindTranslation("Apply the desktop level only to the primary monitor. Games always change only the monitor they run on.", text => toolTip.SetToolTip(checkBoxPrimaryMonitorOnly, text));
             BindTranslation("Prevent game profiles from changing the display resolution.", text => toolTip.SetToolTip(checkBoxNeverChangeResolutions, text));
             preferences.Controls.Add(checkBoxAutostart, 0, 0);
@@ -334,19 +363,39 @@ namespace vibrance.GUI.common
             preferences.Controls.Add(checkBoxNeverChangeResolutions, 2, 0);
             dashboard.Controls.Add(CreateCard(preferences, new Padding(0, 12, 0, 0)), 0, 3);
 
-            var footer = CreateTable(3, 1);
+            var footer = CreateTable(5, 1);
             footer.Padding = new Padding(0, 9, 0, 0);
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 60));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 152));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 60));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
             footer.Controls.Add(CreateLabel("Desktop settings autosave", MutedColor), 0, 0);
-            footer.Controls.Add(CreateLabel("Language", MutedColor), 1, 0);
+            footer.Controls.Add(CreateLabel("Shortcut", MutedColor), 1, 0);
+            hotkeyBox = new TextBox
+            {
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = new Padding(0, 0, 12, 0),
+                ReadOnly = true,
+                ShortcutsEnabled = false,
+                BackColor = InsetColor,
+                ForeColor = TextColor,
+                BorderStyle = BorderStyle.FixedSingle,
+                Cursor = Cursors.Hand,
+                Enabled = false
+            };
+            hotkeyBox.KeyDown += hotkeyBox_KeyDown;
+            BindTranslation("Shortcut", text => hotkeyBox.AccessibleName = text);
+            BindTranslation("Press Ctrl or Alt with a key to turn vibranceGUI on or off from any program. Backspace removes it.",
+                text => toolTip.SetToolTip(hotkeyBox, text));
+            footer.Controls.Add(hotkeyBox, 2, 0);
+            footer.Controls.Add(CreateLabel("Language", MutedColor), 3, 0);
             var languageSelector = CreateCombo("Language");
             languageSelector.Name = "languageSelector";
             languageSelector.Items.AddRange(new object[] { "English", "Español", "Português" });
             languageSelector.SelectedIndex = UiLanguage.SelectedIndex;
             languageSelector.SelectedIndexChanged += languageSelector_SelectedIndexChanged;
-            footer.Controls.Add(languageSelector, 2, 0);
+            footer.Controls.Add(languageSelector, 4, 0);
             dashboard.Controls.Add(footer, 0, 4);
 
             Controls.Add(dashboard);
