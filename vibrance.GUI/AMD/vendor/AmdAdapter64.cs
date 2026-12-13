@@ -17,14 +17,19 @@ namespace vibrance.GUI.AMD.vendor
             
             int numberOfAdapters = 0;
 
-            Adl.AdlMainControlCreate(Adl.AdlMainMemoryAlloc, 1);
+            if (Adl.AdlMainControlCreate == null ||
+                Adl.AdlMainControlCreate(Adl.AdlMainMemoryAlloc, 1) != Adl.AdlSuccess)
+            {
+                return;
+            }
 
             if (Adl.AdlAdapterNumberOfAdaptersGet != null)
             {
                 Adl.AdlAdapterNumberOfAdaptersGet(ref numberOfAdapters);
             }
 
-            Adl.AdlMainControlCreate(Adl.AdlMainMemoryAlloc, 1);
+            // The ADL structure holds at most AdlMaxAdapters entries.
+            numberOfAdapters = Math.Min(numberOfAdapters, Adl.AdlMaxAdapters);
 
             if (numberOfAdapters > 0)
             {
@@ -130,7 +135,8 @@ namespace vibrance.GUI.AMD.vendor
             {
                 int infoValue = adlDisplayInfo.DisplayID.DisplayLogicalIndex;
                 bool adapterIsAssociatedWithDisplay = adapterIndex == adlDisplayInfo.DisplayID.DisplayLogicalAdapterIndex;
-                if (adapterIsAssociatedWithDisplay && (adlAdapterInfo.DisplayName == displayName || displayName == null))
+                if (adapterIsAssociatedWithDisplay && (adlAdapterInfo.DisplayName == displayName || displayName == null) &&
+                    Adl.AdlDisplayColorSet != null)
                 {
                     Adl.AdlDisplayColorSet(
                         adapterIndex,
@@ -143,6 +149,9 @@ namespace vibrance.GUI.AMD.vendor
 
         private void SetSaturation(Action<AdlDisplayInfo, AdlAdapterInfo, int> handle)
         {
+            if (displays == null)
+                return;
+
             foreach (var display in displays)
             {
                 handle(display.DisplayInfo, display.AdapterInfo, display.Index);
@@ -152,6 +161,8 @@ namespace vibrance.GUI.AMD.vendor
         public void Dispose()
         {
             disposer?.Dispose();
+            disposer = null;
+            displays?.Clear();
         }
 
         class Display
