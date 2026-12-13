@@ -14,6 +14,20 @@ Ajusta automáticamente la saturación de Windows al jugar a Counter-Strike 2 u 
 
 Requiere **Windows con .NET Framework 4.8**. Usa la compilación **x86** también en Windows de 64 bits.
 
+## Novedades de la 2.6.0
+
+- **Atajo de teclado.** En el campo **Atajo** del pie de la ventana, pulsa Ctrl o Alt con una tecla para activar o desactivar vibranceGUI desde cualquier programa, también con el juego abierto. **Retroceso** quita el atajo. Si otro programa ya usa esa combinación, vibranceGUI te avisa.
+- **Exportar e importar perfiles.** El menú **⋯** de la tarjeta de perfiles guarda todos tus juegos en un archivo o los carga, por ejemplo, en otro equipo. Al importar, vibranceGUI te dice cuántos perfiles son nuevos y cuántos sustituirán al del mismo ejecutable, y espera tu confirmación.
+- **Saturación por monitor.** El nivel del juego se aplica solo al monitor en el que se ejecuta, en NVIDIA y en AMD. **Solo monitor principal** limita el nivel del escritorio al monitor principal y deja los demás en el nivel neutro.
+- **Escalado de Windows.** La ventana, los interruptores, los iconos y la lista de procesos se adaptan a la escala del monitor principal (125 %, 150 %…).
+- **Los perfiles ya no se pierden.** Si el ejecutable de un juego ya no está en su ruta, el perfil se conserva y se sigue aplicando a los procesos con ese nombre. Si el archivo de perfiles está dañado, vibranceGUI guarda una copia `.bak` junto a él en lugar de vaciarlo. Si cambias de juego con cambios sin guardar, te pregunta si quieres guardarlos.
+- **Juegos con el mismo nombre de ejecutable.** Si dos perfiles tienen un `.exe` con el mismo nombre, vibranceGUI usa la ruta completa para elegir el correcto.
+- **AMD.** Un nivel de escritorio por debajo del neutro ya no se reinicia.
+- **Errores a la vista.** Si no hay una GPU compatible o el controlador no se puede inicializar, vibranceGUI lo indica y ofrece abrir la página de soporte. Los errores inesperados se guardan en `%APPDATA%\vibranceGUI\vibranceGUI.log`.
+- **Idioma y bandeja.** La primera vez, vibranceGUI usa el idioma de Windows si es español, inglés o portugués. Un aviso recuerda una sola vez que el programa sigue en el área de notificación.
+- **Actualizaciones.** El botón **Actualizaciones** abre la página de la última versión. vibranceGUI no se conecta a internet por su cuenta.
+- **Tema oscuro también en el atajo y los menús.**
+
 ## Qué ha mejorado en este fork (2.5.0)
 
 - **Interfaz oscura con Krypton Toolkit.** Ventana redimensionable, tarjetas redondeadas, acentos lavanda y desplegables con flechas discretas. Los interruptores ocupan una sola fila para dejar más espacio al editor.
@@ -30,7 +44,7 @@ Requiere **Windows con .NET Framework 4.8**. Usa la compilación **x86** tambié
 
 1. Abre CS2 y pulsa **Añadir juego activo** en vibranceGUI. También puedes pulsar **Buscar…** y seleccionar el ejecutable de CS2.
 2. Selecciona el perfil y ajusta **Saturación en el juego**. Si juegas en ventana o sin bordes, puedes configurar también un modo de pantalla.
-3. Pulsa **Guardar** antes de seleccionar otro juego. **Mantener resolución** tiene prioridad sobre los modos de pantalla configurados en los perfiles.
+3. Pulsa **Guardar**. Si seleccionas otro juego sin guardar, vibranceGUI te pregunta qué hacer con los cambios. **Mantener resolución** tiene prioridad sobre los modos de pantalla configurados en los perfiles.
 
 La saturación del escritorio se configura por separado y se aplica cuando no hay un perfil activo. La aplicación admite NVIDIA y AMD mediante sus controladores. El soporte en portátiles NVIDIA depende de que el controlador exponga Digital Vibrance. Las GPU Intel quedan fuera del alcance de esta versión. La detección y la aplicación del perfil de CS2 se han probado en un equipo NVIDIA.
 
@@ -45,6 +59,20 @@ msbuild vibrance.GUI.sln /restore /m /p:Configuration=Release /p:Platform=x86 /p
 El EXE único está en `vibrance.GUI\bin\x86\SingleExe\vibrance.GUI.exe`. Para compilar con las DLL separadas, omite `/p:SingleExe=true`. En ese caso, el resultado está en `vibrance.GUI\bin\x86\Release\`. La DLL de NVIDIA requiere un proceso x86, también en Windows de 64 bits.
 
 También puedes compilar desde **Run workflow** si tienes acceso de escritura. Desmarca **Build the single executable** para generar **vibranceGUI-Release-x86**. Si usas ese paquete, extrae todo y mantén `lib` y `vibrance.GUI.exe.config` junto al ejecutable. [Actions → Windows build](https://github.com/rekznoz/vibranceGUI/actions/workflows/build.yml)
+
+### Pruebas
+
+El proyecto `vibrance.GUI.Tests` (MSTest) comprueba la búsqueda de perfiles por ruta, la exportación e importación de perfiles, los límites de saturación y el atajo de teclado. Se compila junto con la solución. Puedes ejecutar las pruebas desde el Explorador de pruebas de Visual Studio o desde la consola de desarrollador:
+
+```bat
+vstest.console.exe vibrance.GUI.Tests\bin\x86\Release\net48\vibrance.GUI.Tests.dll /Platform:x86
+```
+
+GitHub Actions las ejecuta después de compilar, en el paso **Run tests**.
+
+### Publicar una versión
+
+Antes de crear una release, sube la versión en `vibrance.GUI/Properties/AssemblyInfo.cs` para que el ejecutable indique la versión correcta.
 
 ### Procedencia de la DLL de NVIDIA
 
