@@ -49,6 +49,46 @@ namespace vibrance.GUI.common
         private KryptonComboBox profileResolution;
         private Label profileResolutionHint;
 
+        private static float? _dpiScale;
+
+        /// <summary>
+        /// Ratio between the screen DPI and 96. WinForms scales control bounds, paddings and table rows
+        /// by itself, but not bitmaps, image lists, grid rows or sizes used while drawing.
+        /// </summary>
+        internal static float DpiScale
+        {
+            get
+            {
+                if (_dpiScale == null)
+                {
+                    using (var graphics = Graphics.FromHwnd(IntPtr.Zero))
+                        _dpiScale = Math.Max(1F, graphics.DpiX / 96F);
+                }
+                return _dpiScale.Value;
+            }
+        }
+
+        internal static int ScaleLogical(int value)
+        {
+            return (int)Math.Round(value * DpiScale);
+        }
+
+        internal static Size ScaleLogical(Size size)
+        {
+            return new Size(ScaleLogical(size.Width), ScaleLogical(size.Height));
+        }
+
+        /// <summary>
+        /// WinForms does not scale MinimumSize at startup. Taking the larger value keeps this safe
+        /// if a future WinForms version starts doing it.
+        /// </summary>
+        internal static void ScaleMinimumSize(Form form, Size logicalMinimum)
+        {
+            var scaled = ScaleLogical(logicalMinimum);
+            form.MinimumSize = new Size(Math.Max(form.MinimumSize.Width, scaled.Width),
+                Math.Max(form.MinimumSize.Height, scaled.Height));
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -287,7 +327,7 @@ namespace vibrance.GUI.common
             checkBoxPrimaryMonitorOnly.CheckedChanged += checkBoxPrimaryMonitorOnly_CheckedChanged;
             checkBoxNeverChangeResolutions.CheckedChanged += checkBoxNeverChangeResolutions_CheckedChanged;
             var toolTip = new ToolTip(components);
-            BindTranslation("Limit vibrance changes to one monitor.", text => toolTip.SetToolTip(checkBoxPrimaryMonitorOnly, text));
+            BindTranslation("Apply the desktop level only to the primary monitor. Games always change only the monitor they run on.", text => toolTip.SetToolTip(checkBoxPrimaryMonitorOnly, text));
             BindTranslation("Prevent game profiles from changing the display resolution.", text => toolTip.SetToolTip(checkBoxNeverChangeResolutions, text));
             preferences.Controls.Add(checkBoxAutostart, 0, 0);
             preferences.Controls.Add(checkBoxPrimaryMonitorOnly, 1, 0);
@@ -424,12 +464,14 @@ namespace vibrance.GUI.common
 
         private static Bitmap DrawSwitch(bool enabled, Color trackColor, Color thumbColor)
         {
-            var image = new Bitmap(34, 20);
+            var image = new Bitmap(ScaleLogical(34), ScaleLogical(20));
             using (var graphics = Graphics.FromImage(image))
             using (var track = new SolidBrush(trackColor))
             using (var thumb = new SolidBrush(thumbColor))
             {
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                // The shapes below are in 96 DPI units.
+                graphics.ScaleTransform(DpiScale, DpiScale);
                 graphics.FillEllipse(track, 1, 2, 16, 16);
                 graphics.FillEllipse(track, 17, 2, 16, 16);
                 graphics.FillRectangle(track, 9, 2, 16, 16);
