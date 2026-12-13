@@ -130,19 +130,29 @@ namespace vibrance.GUI.common
 
         private void backgroundWorker_DoWork(object sender, DoWorkEventArgs e)
         {
-            uint ownId;
+            int ownId;
             using (var ownProcess = Process.GetCurrentProcess())
-                ownId = (uint)ownProcess.Id;
+                ownId = ownProcess.Id;
 
-            // One window enumeration for all processes, then a limited-access query per process.
-            // Unlike Process.Handle, this does not ask for full access, so elevated games are listed too.
             var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (uint processId in ProcessPathHelper.GetProcessesWithMainWindow())
+            foreach (Process process in Process.GetProcesses())
             {
-                if (processId == ownId)
-                    continue;
+                string executable;
+                using (process)
+                {
+                    try
+                    {
+                        if (process.Id == ownId || process.MainWindowHandle == IntPtr.Zero)
+                            continue;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // The process exited while the list was being read.
+                        continue;
+                    }
+                    executable = ProcessPathHelper.TryGetImagePath(process);
+                }
 
-                string executable = ProcessPathHelper.TryGetImagePath(processId);
                 if (executable == null || !paths.Add(executable) || !File.Exists(executable))
                     continue;
 
