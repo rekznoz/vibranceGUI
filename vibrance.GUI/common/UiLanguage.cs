@@ -32,7 +32,7 @@ namespace vibrance.GUI.common
             { "Start with Windows", new[] { "Iniciar con Windows", "Iniciar com o Windows" } },
             { "Primary monitor only", new[] { "Solo monitor principal", "Só o monitor principal" } },
             { "Keep Windows resolution", new[] { "Mantener resolución", "Manter resolução" } },
-            { "Limit vibrance changes to one monitor.", new[] { "Limita los cambios de saturación a un monitor.", "Limita as alterações de saturação a um monitor." } },
+            { "Apply the desktop level only to the primary monitor. Games always change only the monitor they run on.", new[] { "Aplica el nivel de escritorio solo al monitor principal. Los juegos siempre cambian solo el monitor en el que se ejecutan.", "Aplica o nível do ambiente de trabalho só ao monitor principal. Os jogos alteram sempre só o monitor em que estão a correr." } },
             { "Prevent game profiles from changing the display resolution.", new[] { "Impide que los perfiles cambien la resolución de pantalla.", "Impede os perfis de alterarem a resolução do ecrã." } },
             { "Desktop settings autosave", new[] { "Ajustes del escritorio con guardado automático", "Definições do ambiente de trabalho com gravação automática" } },
             { "Language", new[] { "Idioma", "Idioma" } },
