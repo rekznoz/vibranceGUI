@@ -1,4 +1,6 @@
 ﻿using System;
+using System.IO;
+using System.Security;
 using Microsoft.Win32;
 
 namespace vibrance.GUI.common
@@ -7,91 +9,74 @@ namespace vibrance.GUI.common
     {
         private const string RunKey = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run";
 
-        private RegistryKey _startupKey;
-
-        public RegistryController()
-        {
-
-        }
-
         public bool RegisterProgram(string appName, string pathToExe)
         {
             try
             {
-                _startupKey = Registry.CurrentUser.OpenSubKey(RunKey, true);
-                if (_startupKey == null)
-                    return false;
-                _startupKey.SetValue(appName, pathToExe);
+                using (RegistryKey startupKey = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    if (startupKey == null)
+                        return false;
+                    startupKey.SetValue(appName, pathToExe);
+                    return true;
+                }
             }
-            catch (Exception)
+            catch (Exception ex) when (IsRegistryError(ex))
             {
                 return false;
             }
-            finally
-            {
-                _startupKey.Close();
-            }
-            return true;
         }
 
         public bool UnregisterProgram(string appName)
         {
             try
             {
-                _startupKey = Registry.CurrentUser.OpenSubKey(RunKey, true);
-                _startupKey.DeleteValue(appName, true);
+                using (RegistryKey startupKey = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    // A missing key or value means the program is already unregistered.
+                    startupKey?.DeleteValue(appName, false);
+                    return true;
+                }
             }
-            catch (Exception)
+            catch (Exception ex) when (IsRegistryError(ex))
             {
                 return false;
             }
-            finally
-            {
-                _startupKey.Close();
-            }
-            return true;
         }
 
         public bool IsProgramRegistered(string appName)
         {
             try
             {
-                _startupKey = Registry.CurrentUser.OpenSubKey(RunKey, true);
-                if (_startupKey.GetValue(appName) != null)
-                    return true;
+                using (RegistryKey startupKey = Registry.CurrentUser.OpenSubKey(RunKey))
+                {
+                    return startupKey?.GetValue(appName) != null;
+                }
             }
-            catch (Exception)
+            catch (Exception ex) when (IsRegistryError(ex))
             {
                 return false;
             }
-            return false;
         }
 
         public bool IsStartupPathUnchanged(string appName, string pathToExe)
         {
             try
             {
-                _startupKey = Registry.CurrentUser.OpenSubKey(RunKey);
-                if (_startupKey == null)
+                using (RegistryKey startupKey = Registry.CurrentUser.OpenSubKey(RunKey))
                 {
-                    return false;
+                    return string.Equals(startupKey?.GetValue(appName) as string, pathToExe, StringComparison.OrdinalIgnoreCase);
                 }
+            }
+            catch (Exception ex) when (IsRegistryError(ex))
+            {
+                return false;
+            }
+        }
 
-                string startUpValue = _startupKey.GetValue(appName).ToString();
-                if (startUpValue == pathToExe)
-                {
-                    return true;
-                }
-                return false;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-            finally
-            {
-                _startupKey.Close();
-            }
+        private static bool IsRegistryError(Exception ex)
+        {
+            return ex is SecurityException || ex is UnauthorizedAccessException || ex is IOException;
         }
     }
 }
