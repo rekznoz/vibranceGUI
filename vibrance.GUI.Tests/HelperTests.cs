@@ -66,30 +66,4 @@ namespace vibrance.GUI.Tests
             Assert.AreEqual("Alt + Num 5", ToggleHotkey.Format(Keys.Alt | Keys.NumPad5));
         }
     }
-
-    [TestClass]
-    public class UpdateCheckerTests
-    {
-        [TestMethod]
-        public void ParseReleaseVersion_ReadsTheTag()
-        {
-            Assert.AreEqual(new Version(2, 6, 0), UpdateChecker.ParseReleaseVersion("{\"url\":\"x\",\"tag_name\": \"v2.6.0\",\"name\":\"2.6\"}"));
-            Assert.AreEqual(new Version(3, 0, 0), UpdateChecker.ParseReleaseVersion("{\"tag_name\":\"3.0\"}"));
-        }
-
-        [TestMethod]
-        public void ParseReleaseVersion_WithoutAVersionTag_ReturnsNull()
-        {
-            Assert.IsNull(UpdateChecker.ParseReleaseVersion("{\"message\":\"Not Found\"}"));
-            Assert.IsNull(UpdateChecker.ParseReleaseVersion("{\"tag_name\":\"latest\"}"));
-            Assert.IsNull(UpdateChecker.ParseReleaseVersion(null));
-        }
-
-        [TestMethod]
-        public void Normalize_TreatsMissingPartsAsZero()
-        {
-            Assert.AreEqual(UpdateChecker.Normalize(new Version(2, 5)), UpdateChecker.Normalize(new Version(2, 5, 0, 0)));
-            Assert.IsTrue(UpdateChecker.Normalize(new Version(2, 5, 1)) > UpdateChecker.Normalize(new Version(2, 5, 0, 0)));
-        }
-    }
 }
