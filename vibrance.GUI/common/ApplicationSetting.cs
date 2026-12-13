@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Xml.Serialization;
 
 namespace vibrance.GUI.common
@@ -23,6 +25,31 @@ namespace vibrance.GUI.common
             this.IsResolutionChangeNeeded = isResolutionChangeNeeded;
         }
 
+        /// <summary>Windows paths are case-insensitive, so profiles compare them the same way.</summary>
+        internal static bool SamePath(string first, string second)
+        {
+            return string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Finds the profile for a running process: an exact executable path first, so two games with the
+        /// same file name keep separate profiles, then the process name as before.
+        /// </summary>
+        internal static ApplicationSetting FindForProcess(IList<ApplicationSetting> profiles, string processName, string processPath)
+        {
+            if (profiles == null || profiles.Count == 0)
+                return null;
+
+            if (!string.IsNullOrEmpty(processPath))
+            {
+                ApplicationSetting byPath = profiles.FirstOrDefault(profile => SamePath(profile.FileName, processPath));
+                if (byPath != null)
+                    return byPath;
+            }
+
+            return profiles.FirstOrDefault(profile => string.Equals(profile.Name, processName, StringComparison.OrdinalIgnoreCase));
+        }
+
         public override bool Equals(object obj)
         {
             // Check for null values and compare run-time types.
@@ -30,12 +57,12 @@ namespace vibrance.GUI.common
                 return false;
 
             ApplicationSetting that = (ApplicationSetting)obj;
-            return this.FileName.Equals(that.FileName);
+            return SamePath(this.FileName, that.FileName);
         }
 
         public override int GetHashCode()
         {
-            return this.FileName.GetHashCode();
+            return this.FileName == null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(this.FileName);
         }
     }
 }
