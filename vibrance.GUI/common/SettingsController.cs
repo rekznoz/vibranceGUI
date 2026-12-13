@@ -35,8 +35,6 @@ namespace vibrance.GUI.common
         const string SzKeyNameLanguage = "language";
         internal const string SzKeyNameTrayHintShown = "trayHintShown";
         const string SzKeyNameToggleHotkey = "toggleHotkey";
-        internal const string SzKeyNameCheckForUpdates = "checkForUpdates";
-        internal const string SzKeyNameLastUpdateCheck = "lastUpdateCheck";
 
         private static readonly string SettingsDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vibranceGUI");
         private readonly string _fileName = Path.Combine(SettingsDirectory, "vibranceGUI.ini");
@@ -150,11 +148,6 @@ namespace vibrance.GUI.common
         internal bool ReadFlag(string szKeyName)
         {
             return bool.TryParse(ReadValue(szKeyName, "false"), out bool value) && value;
-        }
-
-        internal string ReadSetting(string szKeyName, string defaultValue)
-        {
-            return ReadValue(szKeyName, defaultValue);
         }
 
         private string ReadValue(string szKeyName, string defaultValue)
