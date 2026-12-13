@@ -25,6 +25,12 @@ namespace vibrance.GUI.common
             VibranceGUI.ApplyDarkCaption(Handle);
         }
 
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            VibranceGUI.ScaleMinimumSize(this, new Size(590, 320));
+        }
+
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
@@ -93,8 +99,8 @@ namespace vibrance.GUI.common
             e.Paint(e.ClipBounds, e.PaintParts);
             if (processGrid.Rows[e.RowIndex].Tag is ProcessExplorerEntry entry && entry.Icon != null)
             {
-                const int iconSize = 18;
-                e.Graphics.DrawIcon(entry.Icon, new Rectangle(e.CellBounds.X + 8,
+                int iconSize = VibranceGUI.ScaleLogical(18);
+                e.Graphics.DrawIcon(entry.Icon, new Rectangle(e.CellBounds.X + VibranceGUI.ScaleLogical(8),
                     e.CellBounds.Y + (e.CellBounds.Height - iconSize) / 2, iconSize, iconSize));
             }
             e.Handled = true;
