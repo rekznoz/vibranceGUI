@@ -1,7 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 
 namespace vibrance.GUI.common
 {
@@ -58,6 +55,19 @@ namespace vibrance.GUI.common
                 }
             }
             return false;
+        }
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = (int)this.DmPelsWidth;
+                hash = hash * 31 + (int)this.DmPelsHeight;
+                hash = hash * 31 + (int)this.DmBitsPerPel;
+                hash = hash * 31 + (int)this.DmDisplayFrequency;
+                hash = hash * 31 + (int)this.DmDisplayFixedOutput;
+                return hash;
+            }
         }
     }
 }
