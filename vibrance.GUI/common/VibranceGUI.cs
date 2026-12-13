@@ -83,6 +83,12 @@ namespace vibrance.GUI.common
             _v = getProxy(_applicationSettings, _supportedResolutionModes);
         }
 
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            ScaleMinimumSize(this, new Size(868, 655));
+        }
+
         protected override void SetVisibleCore(bool value)
         {
             if (!_allowVisible)
@@ -668,7 +674,9 @@ namespace vibrance.GUI.common
             if (this.listApplications.LargeImageList == null)
             {
                 ImageList imageList = new ImageList(components);
-                imageList.ImageSize = new Size(36, 36);
+                int rowHeight = ScaleLogical(36);
+                // In the details view the image height also sets the row height.
+                imageList.ImageSize = new Size(rowHeight, rowHeight);
                 imageList.ColorDepth = ColorDepth.Depth32Bit;
                 this.listApplications.LargeImageList = imageList;
                 this.listApplications.SmallImageList = imageList;
@@ -690,21 +698,22 @@ namespace vibrance.GUI.common
             if (selected)
             {
                 using (var accent = new SolidBrush(AccentColor))
-                    e.Graphics.FillRectangle(accent, row.Left, row.Top, 3, row.Height);
+                    e.Graphics.FillRectangle(accent, row.Left, row.Top, ScaleLogical(3), row.Height);
             }
 
-            const int iconSize = 26;
+            int iconSize = ScaleLogical(26);
             var imageList = listApplications.SmallImageList;
             if (imageList != null && e.Item.ImageIndex >= 0 && e.Item.ImageIndex < imageList.Images.Count)
-                imageList.Draw(e.Graphics, row.Left + 11, row.Top + (row.Height - iconSize) / 2, iconSize, iconSize, e.Item.ImageIndex);
+                imageList.Draw(e.Graphics, row.Left + ScaleLogical(11), row.Top + (row.Height - iconSize) / 2, iconSize, iconSize, e.Item.ImageIndex);
 
             // Profiles whose executable is missing use the muted color set in UpdateMissingExecutableHints.
-            var textBounds = new Rectangle(row.Left + 47, row.Top, Math.Max(0, row.Width - 55), row.Height);
+            int textLeft = ScaleLogical(47);
+            var textBounds = new Rectangle(row.Left + textLeft, row.Top, Math.Max(0, row.Width - textLeft - ScaleLogical(8)), row.Height);
             TextRenderer.DrawText(e.Graphics, e.Item.Text, listApplications.Font, textBounds, e.Item.ForeColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             if (listApplications.Focused && e.Item.Focused)
-                ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(row, -4, -1), TextColor, ButtonColor);
+                ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(row, -ScaleLogical(4), -1), TextColor, ButtonColor);
         }
 
         private ApplicationSetting FindSavedProfile(string path)
