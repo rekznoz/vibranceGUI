@@ -1,5 +1,4 @@
 ﻿using System.Collections.Generic;
-using vibrance.GUI.NVIDIA;
 
 namespace vibrance.GUI.common
 {
@@ -16,5 +15,7 @@ namespace vibrance.GUI.common
         VibranceInfo GetVibranceInfo();
         GraphicsAdapter GraphicsAdapter { get; }
         void SetNeverSwitchResolution(bool neverSwitchResolution);
+        /// <summary>Enumerates the displays again after a monitor or display mode change, then reapplies the current profile.</summary>
+        void RefreshDisplays();
     }
 }
